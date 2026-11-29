@@ -537,7 +537,7 @@ object FeedParser {
                 }
             }
 
-            var thumb = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+            var thumb = "https://i.ytimg.com/vi/$videoId/mqdefault.jpg"
             val thumbSources = lvm.optJSONObject("contentImage")
                 ?.optJSONObject("thumbnailViewModel")
                 ?.optJSONObject("image")
@@ -550,7 +550,7 @@ object FeedParser {
                     val w = srcObj.optInt("width", 0)
                     if (u.isNotBlank()) {
                         chosenThumb = u
-                        if (w in 320..720) break
+                        if (w in 168..250) break
                     }
                 }
                 if (chosenThumb.isNotBlank()) {

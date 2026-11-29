@@ -671,7 +671,7 @@ class MainActivity : ComponentActivity() {
                         id = parsed.videoId,
                         title = "",
                         channelTitle = "",
-                        thumbnailUrl = "https://i.ytimg.com/vi/${parsed.videoId}/hqdefault.jpg",
+                        thumbnailUrl = "https://i.ytimg.com/vi/${parsed.videoId}/mqdefault.jpg",
                         playlistId = parsed.playlistId
                     ),
                     pushCurrentToBackStack = activeVideo != null

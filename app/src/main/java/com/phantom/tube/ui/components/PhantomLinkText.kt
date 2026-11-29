@@ -106,7 +106,7 @@ fun PhantomLinkText(
                                         VideoItem(
                                             id = parsed.videoId,
                                             title = "",
-                                            thumbnailUrl = "https://i.ytimg.com/vi/${parsed.videoId}/hqdefault.jpg",
+                                            thumbnailUrl = "https://i.ytimg.com/vi/${parsed.videoId}/mqdefault.jpg",
                                             playlistId = parsed.playlistId
                                         )
                                     )

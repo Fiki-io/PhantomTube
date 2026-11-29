@@ -151,7 +151,7 @@ object InnerTubeHelpers {
         if (norm.isBlank()) return ""
         if (norm.contains("ggpht.com") || norm.contains("googleusercontent.com")) {
             if (AVATAR_SIZE_REGEX.containsMatchIn(norm)) {
-                return AVATAR_SIZE_REGEX.replace(norm, "=s88-c-k-c0x00ffffff-no-rj")
+                return AVATAR_SIZE_REGEX.replace(norm, "=s48-c-k-c0x00ffffff-no-rj")
             }
         }
         return norm
@@ -161,7 +161,7 @@ object InnerTubeHelpers {
         if (obj == null) return if (videoId.isNotBlank()) "https://i.ytimg.com/vi/$videoId/mqdefault.jpg" else ""
         val thumbnails = obj.optJSONArray("thumbnails")
         if (thumbnails != null && thumbnails.length() > 0) {
-            // Prefer compact 16:9 resolution (width 240..380) to minimize bitmap RAM while staying sharp
+            // Prefer compact 16:9 resolution (width 168..250) to minimize network traffic & bitmap RAM
             var chosenUrl = ""
             for (i in 0 until thumbnails.length()) {
                 val item = thumbnails.optJSONObject(i) ?: continue
@@ -169,7 +169,7 @@ object InnerTubeHelpers {
                 val w = item.optInt("width", 0)
                 if (url.isNotBlank()) {
                     chosenUrl = url
-                    if (w in 240..380) {
+                    if (w in 168..250) {
                         break
                     }
                 }
@@ -183,12 +183,12 @@ object InnerTubeHelpers {
 
     private fun pickAvatarSourceUrl(sources: org.json.JSONArray?): String {
         if (sources == null || sources.length() == 0) return ""
-        // Avatars are rendered at 36dp; pick compact resolution (<= 120px or first item) and clamp CDN size param
+        // Avatars are rendered at 36dp; pick compact resolution (<= 88px or first item) and clamp CDN size param
         for (i in 0 until sources.length()) {
             val item = sources.optJSONObject(i) ?: continue
             val url = item.optString("url")
             val w = item.optInt("width", 0)
-            if (url.isNotBlank() && (w in 48..120 || i == 0)) {
+            if (url.isNotBlank() && (w in 32..88 || i == 0)) {
                 return optimizeAvatarUrl(url)
             }
         }

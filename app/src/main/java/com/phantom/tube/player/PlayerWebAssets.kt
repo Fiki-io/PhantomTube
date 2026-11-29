@@ -242,7 +242,7 @@ object PlayerWebAssets {
                                 if (elem.image && elem.image.thumbnails && elem.image.thumbnails.length > 0) {
                                     thumb = elem.image.thumbnails[elem.image.thumbnails.length - 1].url;
                                 }
-                                if (!thumb) thumb = 'https://i.ytimg.com/vi/' + vidId + '/hqdefault.jpg';
+                                if (!thumb) thumb = 'https://i.ytimg.com/vi/' + vidId + '/mqdefault.jpg';
                                 items.push({
                                     id: vidId,
                                     title: title,
@@ -1264,7 +1264,7 @@ a[href*="youtube.com/watch"] {
                     var imgEl = el.querySelector('img');
                     var thumb = imgEl ? (imgEl.src || imgEl.getAttribute('src') || '') : '';
                     if (!thumb || thumb.indexOf('data:') === 0) {
-                        thumb = 'https://i.ytimg.com/vi/' + vidId + '/hqdefault.jpg';
+                        thumb = 'https://i.ytimg.com/vi/' + vidId + '/mqdefault.jpg';
                     }
 
                     items.push({

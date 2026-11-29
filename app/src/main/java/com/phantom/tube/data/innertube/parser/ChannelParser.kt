@@ -189,7 +189,7 @@ object ChannelParser {
                                         title = vTitle,
                                         channelTitle = title,
                                         channelId = channelId,
-                                        thumbnailUrl = "https://i.ytimg.com/vi/$vid/hqdefault.jpg",
+                                        thumbnailUrl = "https://i.ytimg.com/vi/$vid/mqdefault.jpg",
                                         channelAvatarUrl = avatarUrl,
                                         viewCountText = InnerTubeHelpers.normalizeViewCount(vViews),
                                         publishedTimeText = InnerTubeHelpers.normalizePublishedTime(vPub)

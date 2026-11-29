@@ -107,13 +107,13 @@ class PhantomImageLoader internal constructor(
             val isAvatarUrl = (url.contains("ggpht.com") || url.contains("googleusercontent.com")) && !url.contains("=w")
             val maxW = when {
                 request.targetWidth > 0 -> request.targetWidth.coerceAtMost(2048)
-                isAvatarUrl -> 88
-                else -> 320
+                isAvatarUrl -> 48
+                else -> 246
             }
             val maxH = when {
                 request.targetHeight > 0 -> request.targetHeight.coerceAtMost(2048)
-                isAvatarUrl -> 88
-                else -> 180
+                isAvatarUrl -> 48
+                else -> 138
             }
 
             val bitmap = decodeSemaphore.withPermit {
@@ -147,6 +147,7 @@ class PhantomImageLoader internal constructor(
 
         val req = HttpRequest.Builder()
             .url(url)
+            .header("Accept", "image/webp,image/*,*/*;q=0.8")
             .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36")
             .get()
             .build()

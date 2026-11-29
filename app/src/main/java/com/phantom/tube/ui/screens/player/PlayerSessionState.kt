@@ -819,7 +819,7 @@ class PlayerSessionState(
                                 title = obj.optString("title"),
                                 channelTitle = obj.optString("channel"),
                                 durationText = obj.optString("duration"),
-                                thumbnailUrl = obj.optString("thumbnail").ifBlank { "https://i.ytimg.com/vi/$id/hqdefault.jpg" }
+                                thumbnailUrl = obj.optString("thumbnail").ifBlank { "https://i.ytimg.com/vi/$id/mqdefault.jpg" }
                             )
                         )
                     }

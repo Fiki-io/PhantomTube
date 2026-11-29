@@ -325,7 +325,7 @@ object WatchNextParser {
                             id = vidId,
                             title = title,
                             channelTitle = channelTitle,
-                            thumbnailUrl = thumb.ifBlank { "https://i.ytimg.com/vi/$vidId/hqdefault.jpg" },
+                            thumbnailUrl = thumb.ifBlank { "https://i.ytimg.com/vi/$vidId/mqdefault.jpg" },
                             durationText = durationText
                         )
                     )
@@ -340,7 +340,7 @@ object WatchNextParser {
                 channelAvatarUrl = currentAvatar,
                 viewCountText = InnerTubeHelpers.normalizeViewCount(fullViews),
                 publishedTimeText = InnerTubeHelpers.normalizePublishedTime(dateUploaded),
-                thumbnailUrl = "https://i.ytimg.com/vi/$currentVideoId/hqdefault.jpg"
+                thumbnailUrl = "https://i.ytimg.com/vi/$currentVideoId/mqdefault.jpg"
             )
 
             return NextQueue(

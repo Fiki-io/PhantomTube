@@ -341,7 +341,7 @@ fun SearchScreen(
                         id = parsedLink.videoId,
                         title = "",
                         channelTitle = "",
-                        thumbnailUrl = "https://i.ytimg.com/vi/${parsedLink.videoId}/hqdefault.jpg",
+                        thumbnailUrl = "https://i.ytimg.com/vi/${parsedLink.videoId}/mqdefault.jpg",
                         playlistId = parsedLink.playlistId
                     )
                     if (parsedLink.startSeconds > 0) {

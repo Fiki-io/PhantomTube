@@ -108,7 +108,7 @@ fun PhantomVideoCard(
         val thumbRequest = remember(video.thumbnailUrl, context) {
             PhantomImageRequest.Builder(context)
                 .data(video.thumbnailUrl)
-                .size(384, 216)
+                .size(246, 138)
                 .allowRgb565(true)
                 .build()
         }
@@ -244,7 +244,7 @@ fun PhantomVideoCard(
                     val avatarRequest = remember(avatarUrl, context) {
                         PhantomImageRequest.Builder(context)
                             .data(avatarUrl)
-                            .size(72, 72)
+                            .size(48, 48)
                             .allowRgb565(true)
                             .build()
                     }
