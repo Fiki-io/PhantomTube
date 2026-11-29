@@ -38,7 +38,8 @@ class PhantomRepository(
     private val searchHistoryDao: SearchHistoryDao,
     private val subscriptionDao: SubscriptionDao,
     private val downloadDao: DownloadDao? = null,
-    val preferences: PhantomPreferences? = null
+    val preferences: PhantomPreferences? = null,
+    private val isMeteredNetworkProvider: () -> Boolean = { false }
 ) {
     init {
         innerTubeClient.regionCodeProvider = {
@@ -206,9 +207,11 @@ class PhantomRepository(
         }
         val targetA = seedPool[effectiveIndex]
 
-        // Target B: Exploration or Secondary cluster
+        // Target B: Exploration or Secondary cluster (skip extra parallel watchNext on metered cellular data)
         val latestVideo = recentWatched.first()
-        val targetB: WatchHistoryEntity? = if (historyIndex == 0 && refreshNonce == 0) {
+        val targetB: WatchHistoryEntity? = if (isMeteredNetworkProvider()) {
+            null
+        } else if (historyIndex == 0 && refreshNonce == 0) {
             if (!latestVideo.channelTitle.equals(targetA.channelTitle, ignoreCase = true) &&
                 latestVideo.videoId != targetA.videoId
             ) {

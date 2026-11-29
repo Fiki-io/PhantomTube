@@ -12,6 +12,7 @@ import com.phantom.tube.core.image.PhantomImageLoaderFactory
 import com.phantom.tube.core.image.phantomImageLoader
 import com.phantom.tube.core.network.HttpCache
 import com.phantom.tube.core.network.HttpDispatcher
+import com.phantom.tube.core.network.NetworkConnectivityObserver
 import com.phantom.tube.core.network.PhantomHttpClient
 import com.phantom.tube.data.innertube.InnerTubeClient
 import com.phantom.tube.data.repository.PhantomRepository
@@ -50,7 +51,7 @@ class PhantomApp : Application(), PhantomImageLoaderFactory {
             .dispatcher(dispatcher)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
-            .cache(HttpCache(cacheDir.resolve("http_cache"), 8L * 1024 * 1024))
+            .cache(HttpCache(cacheDir.resolve("http_cache"), 16L * 1024 * 1024))
             .build()
             .also { sharedClientInstance = it }
     }
@@ -67,6 +68,7 @@ class PhantomApp : Application(), PhantomImageLoaderFactory {
         com.phantom.tube.player.PhantomRenderEngine.init(sharedHttpClient)
         val innerTube = InnerTubeClient(httpClient = sharedHttpClient)
         ChannelAvatarCache.init(innerTube)
+        val connectivityObserver = NetworkConnectivityObserver(this)
         repository = PhantomRepository(
             innerTubeClient = innerTube,
             sponsorBlockClient = SponsorBlockClient(httpClient = sharedHttpClient),
@@ -75,7 +77,8 @@ class PhantomApp : Application(), PhantomImageLoaderFactory {
             searchHistoryDao = database.searchHistoryDao(),
             subscriptionDao = database.subscriptionDao(),
             downloadDao = database.downloadDao(),
-            preferences = preferences
+            preferences = preferences,
+            isMeteredNetworkProvider = { connectivityObserver.isMeteredConnection() }
         )
 
         CoroutineScope(Dispatchers.IO).launch {
@@ -113,7 +116,7 @@ class PhantomApp : Application(), PhantomImageLoaderFactory {
             .diskCache {
                 ImageDiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(16L * 1024 * 1024)
+                    .maxSizeBytes(32L * 1024 * 1024)
                     .build()
             }
             .build()

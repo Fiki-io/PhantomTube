@@ -1337,20 +1337,8 @@ private fun PlayerLifecycleEffects(
                     }
                 }
 
-                if (!session.isAppInBackground && !nextData.commentsContinuationToken.isNullOrBlank()) {
-                    launch {
-                        session.isLoadingComments = true
-                        try {
-                            val cResult = repository.getComments(nextData.commentsContinuationToken)
-                            session.commentsList = cResult.comments
-                            session.commentsTotalCountText = cResult.totalCountText.ifBlank { nextData.commentsCountText }
-                            session.commentsContinuationToken = cResult.continuationToken
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        } finally {
-                            session.isLoadingComments = false
-                        }
-                    }
+                if (nextData.commentsCountText.isNotBlank()) {
+                    session.commentsTotalCountText = nextData.commentsCountText
                 }
             } else if (fromInternal) {
                 if (session.currentMixIndex !in session.mixPlaylist.indices || session.mixPlaylist[session.currentMixIndex].id != video.id) {

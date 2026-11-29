@@ -451,7 +451,7 @@ object PhantomRenderEngine {
     private val httpClient: PhantomHttpClient
         get() = customHttpClient ?: defaultHttpClient
 
-    private const val MAX_CSS_CACHE_ENTRIES = 2
+    private const val MAX_CSS_CACHE_ENTRIES = 8
     private val cssCache = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
 
     @Volatile
@@ -510,7 +510,9 @@ object PhantomRenderEngine {
 
             val reqBuilder = HttpRequest.Builder()
                 .url(url)
-                .cacheControl(HttpCacheControl.FORCE_NETWORK)
+            if (isEmbedHtml) {
+                reqBuilder.cacheControl(HttpCacheControl.FORCE_NETWORK)
+            }
             for ((k, v) in request.requestHeaders) {
                 // Strip Accept-Encoding and conditional cache headers so YouTube always returns 200 OK body
                 val lower = k.lowercase()

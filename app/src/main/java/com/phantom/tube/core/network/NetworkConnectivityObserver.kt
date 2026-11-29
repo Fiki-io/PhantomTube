@@ -23,6 +23,11 @@ class NetworkConnectivityObserver(private val context: Context) {
                 capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
+    fun isMeteredConnection(): Boolean {
+        val cm = connectivityManager ?: return false
+        return cm.isActiveNetworkMetered
+    }
+
     val isConnectedFlow: Flow<Boolean> = callbackFlow {
         val cm = connectivityManager
         if (cm == null) {

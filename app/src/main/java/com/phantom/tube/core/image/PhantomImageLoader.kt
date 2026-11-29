@@ -67,7 +67,7 @@ class PhantomImageLoader internal constructor(
                 level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
                 bitmapRamCache.evictAll()
                 val cacheDir = diskCache?.directory ?: File(context.cacheDir, "image_cache")
-                val maxBytes = diskCache?.maxSizeBytes ?: (16L * 1024 * 1024)
+                val maxBytes = diskCache?.maxSizeBytes ?: (32L * 1024 * 1024)
                 pruneDiskCacheAsync(cacheDir, maxBytes)
             }
             level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> {
@@ -174,7 +174,7 @@ class PhantomImageLoader internal constructor(
                 }
                 completed = diskFile.exists() && diskFile.length() > 0L
                 if (completed) {
-                    val maxBytes = diskCache?.maxSizeBytes ?: (16L * 1024 * 1024)
+                    val maxBytes = diskCache?.maxSizeBytes ?: (32L * 1024 * 1024)
                     pruneDiskCacheIfNeeded(cacheDir, maxBytes)
                     return diskFile
                 }
