@@ -17,10 +17,13 @@ import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.phantom.tube.PhantomApp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,15 +39,22 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 object PhantomDownloader {
 
     private const val CHANNEL_ID = "phantom_downloads"
 
     private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val activeNotificationIds = ConcurrentHashMap<String, Int>()
+    private val notificationIdCounter = AtomicInteger(3000)
     private val _downloadStates = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
     val downloadStates: StateFlow<Map<String, DownloadState>> = _downloadStates.asStateFlow()
+
+    fun nextNotificationId(): Int = notificationIdCounter.incrementAndGet()
 
     fun getDownloadState(videoId: String): DownloadState {
         return _downloadStates.value[videoId] ?: DownloadState.Idle
@@ -52,6 +62,20 @@ object PhantomDownloader {
 
     fun resetDownloadState(videoId: String) {
         _downloadStates.update { it - videoId }
+    }
+
+    fun cancelDownload(context: Context, videoId: String) {
+        val job = activeJobs.remove(videoId)
+        val notifId = activeNotificationIds.remove(videoId)
+        job?.cancel()
+        if (notifId != null) {
+            try {
+                val manager = context.applicationContext
+                    .getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                manager?.cancel(notifId)
+            } catch (_: Exception) {}
+        }
+        resetDownloadState(videoId)
     }
 
     fun resolveSafeContentUri(
@@ -95,85 +119,98 @@ object PhantomDownloader {
     ) {
         val videoId = video.id
         val appContext = context.applicationContext
+        val notificationId = nextNotificationId()
 
+        activeJobs.remove(videoId)?.cancel()
+        activeNotificationIds[videoId] = notificationId
         _downloadStates.update { it + (videoId to DownloadState.Converting(quality.label)) }
 
-        downloadScope.launch {
-            withContext(Dispatchers.Main) {
-                android.widget.Toast.makeText(
-                    appContext,
-                    appContext.getString(R.string.download_prep_toast, quality.label),
-                    android.widget.Toast.LENGTH_SHORT
-                ).show()
-            }
+        val job = downloadScope.launch {
+            try {
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        appContext,
+                        appContext.getString(R.string.download_prep_toast, quality.label),
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
 
-            val convertResult = PhantomDownloadEngine.convertMedia(videoId, quality, appContext)
-            convertResult.onSuccess { dlRes ->
-                _downloadStates.update { it + (videoId to DownloadState.Downloading(quality.label, 0, 0L, 0L)) }
+                val convertResult = PhantomDownloadEngine.convertMedia(videoId, quality, appContext)
+                convertResult.onSuccess { dlRes ->
+                    _downloadStates.update { it + (videoId to DownloadState.Downloading(quality.label, 0, 0L, 0L)) }
 
-                val downloadRes = downloadMedia(
-                    context = appContext,
-                    downloadUrl = dlRes.url,
-                    suggestedFileName = dlRes.filename,
-                    mimeType = dlRes.mimeType,
-                    videoTitle = video.title.ifBlank { dlRes.filename },
-                    onProgress = { percent, downloaded, total ->
-                        _downloadStates.update { current ->
-                            if (current[videoId] is DownloadState.Downloading) {
-                                current + (videoId to DownloadState.Downloading(quality.label, percent, downloaded, total))
-                            } else {
-                                current
+                    val downloadRes = downloadMedia(
+                        context = appContext,
+                        downloadUrl = dlRes.url,
+                        suggestedFileName = dlRes.filename,
+                        mimeType = dlRes.mimeType,
+                        videoTitle = video.title.ifBlank { dlRes.filename },
+                        notificationId = notificationId,
+                        onProgress = { percent, downloaded, total ->
+                            _downloadStates.update { current ->
+                                if (current[videoId] is DownloadState.Downloading) {
+                                    current + (videoId to DownloadState.Downloading(quality.label, percent, downloaded, total))
+                                } else {
+                                    current
+                                }
                             }
                         }
-                    }
-                )
-
-                downloadRes.onSuccess { fileInfo ->
-                    _downloadStates.update {
-                        it + (videoId to DownloadState.Success(
-                            fileName = fileInfo.fileName,
-                            filePath = fileInfo.filePath,
-                            fileUri = fileInfo.fileUri
-                        ))
-                    }
-
-                    val entity = com.phantom.tube.core.database.DownloadEntity(
-                        id = "${videoId}_${quality.formatType}_${quality.qualityValue}",
-                        videoId = videoId,
-                        title = video.title.ifBlank { fileInfo.fileName },
-                        channelTitle = video.channelTitle,
-                        thumbnailUrl = video.thumbnailUrl,
-                        format = if (quality.formatType == "audio") "MP3" else "MP4",
-                        qualityLabel = quality.label,
-                        fileName = fileInfo.fileName,
-                        fileUri = fileInfo.fileUri,
-                        filePath = fileInfo.filePath,
-                        fileSize = fileInfo.fileSize
                     )
-                    repository.saveDownload(entity)
 
-                    withContext(Dispatchers.Main) {
-                        android.widget.Toast.makeText(
-                            appContext,
-                            appContext.getString(R.string.download_saved_toast, fileInfo.filePath),
-                            android.widget.Toast.LENGTH_LONG
-                        ).show()
+                    downloadRes.onSuccess { fileInfo ->
+                        _downloadStates.update {
+                            it + (videoId to DownloadState.Success(
+                                fileName = fileInfo.fileName,
+                                filePath = fileInfo.filePath,
+                                fileUri = fileInfo.fileUri
+                            ))
+                        }
+
+                        val entity = com.phantom.tube.core.database.DownloadEntity(
+                            id = "${videoId}_${quality.formatType}_${quality.qualityValue}",
+                            videoId = videoId,
+                            title = video.title.ifBlank { fileInfo.fileName },
+                            channelTitle = video.channelTitle,
+                            thumbnailUrl = video.thumbnailUrl,
+                            format = if (quality.formatType == "audio") "MP3" else "MP4",
+                            qualityLabel = quality.label,
+                            fileName = fileInfo.fileName,
+                            fileUri = fileInfo.fileUri,
+                            filePath = fileInfo.filePath,
+                            fileSize = fileInfo.fileSize
+                        )
+                        repository.saveDownload(entity)
+
+                        withContext(Dispatchers.Main) {
+                            android.widget.Toast.makeText(
+                                appContext,
+                                appContext.getString(R.string.download_saved_toast, fileInfo.filePath),
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }.onFailure { dlErr ->
+                        val msg = dlErr.message ?: appContext.getString(R.string.download_error_general)
+                        _downloadStates.update { it + (videoId to DownloadState.Error(msg)) }
+                        withContext(Dispatchers.Main) {
+                            android.widget.Toast.makeText(appContext, msg, android.widget.Toast.LENGTH_LONG).show()
+                        }
                     }
-                }.onFailure { dlErr ->
-                    val msg = dlErr.message ?: appContext.getString(R.string.download_error_general)
+                }.onFailure { convErr ->
+                    val msg = convErr.message ?: appContext.getString(R.string.download_error_convert)
                     _downloadStates.update { it + (videoId to DownloadState.Error(msg)) }
                     withContext(Dispatchers.Main) {
                         android.widget.Toast.makeText(appContext, msg, android.widget.Toast.LENGTH_LONG).show()
                     }
                 }
-            }.onFailure { convErr ->
-                val msg = convErr.message ?: appContext.getString(R.string.download_error_convert)
-                _downloadStates.update { it + (videoId to DownloadState.Error(msg)) }
-                withContext(Dispatchers.Main) {
-                    android.widget.Toast.makeText(appContext, msg, android.widget.Toast.LENGTH_LONG).show()
-                }
+            } catch (e: CancellationException) {
+                resetDownloadState(videoId)
+                throw e
+            } finally {
+                activeJobs.remove(videoId, coroutineContext[Job])
+                activeNotificationIds.remove(videoId, notificationId)
             }
         }
+        activeJobs[videoId] = job
     }
 
     private val httpClient: PhantomHttpClient by lazy {
@@ -181,7 +218,7 @@ object PhantomDownloader {
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .followRedirects(true)
-            .followSslRedirects(true)
+            .followSslRedirects(false)
             .build()
     }
 
@@ -206,9 +243,14 @@ object PhantomDownloader {
         suggestedFileName: String,
         mimeType: String,
         videoTitle: String,
-        notificationId: Int = (System.currentTimeMillis() % 100000).toInt(),
+        notificationId: Int = nextNotificationId(),
         onProgress: (percent: Int, downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Result<DownloadedFileInfo> = withContext(Dispatchers.IO) {
+        if (!PhantomDownloadEngine.isSafeHttpsUrl(downloadUrl)) {
+            return@withContext Result.failure(
+                Exception(context.getString(R.string.download_error_general))
+            )
+        }
         createNotificationChannel(context)
         val isAudio = mimeType.contains("audio", ignoreCase = true)
         val ext = if (isAudio) ".mp3" else ".mp4"
@@ -278,7 +320,11 @@ object PhantomDownloader {
         val userAgent = PhantomConfig.getUserAgent()
 
         val headerSets = listOf(
-            mapOf("Referer" to referer, "User-Agent" to userAgent)
+            mapOf(
+                "Referer" to referer,
+                "User-Agent" to userAgent,
+                "Accept-Encoding" to "identity"
+            )
         )
 
         for (attempt in 1..3) {
@@ -359,6 +405,7 @@ object PhantomDownloader {
                         outputStream.use { out ->
                             body.byteStream().use { inStream ->
                                 while (inStream.read(buffer).also { bytesRead = it } != -1) {
+                                    ensureActive()
                                     out.write(buffer, 0, bytesRead)
                                     totalRead += bytesRead
                                     val now = System.currentTimeMillis()
@@ -438,6 +485,7 @@ object PhantomDownloader {
                         outputStream.use { out ->
                             body.byteStream().use { inStream ->
                                 while (inStream.read(buffer).also { bytesRead = it } != -1) {
+                                    ensureActive()
                                     out.write(buffer, 0, bytesRead)
                                     totalRead += bytesRead
                                     val now = System.currentTimeMillis()
@@ -488,6 +536,11 @@ object PhantomDownloader {
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                try {
+                    notificationManager?.cancel(notificationId)
+                } catch (_: Exception) {}
+                throw e
             } catch (e: Exception) {
                 lastError = e
                 if (attempt < 3) {

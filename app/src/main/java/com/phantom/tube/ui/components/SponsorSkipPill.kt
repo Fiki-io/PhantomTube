@@ -6,8 +6,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -18,19 +16,23 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.res.stringResource
 import com.phantom.tube.R
+import com.phantom.tube.core.theme.NeonAmber
+import com.phantom.tube.core.theme.OverlayButtonTint
 import com.phantom.tube.core.theme.TextPrimary
 import com.phantom.tube.core.theme.YouTubeRed
-import com.phantom.tube.core.theme.YouTubeSurface
+import com.phantom.tube.core.theme.phantomGlassSurface
 
 @Composable
 fun SponsorSkipPill(
@@ -49,6 +51,8 @@ fun SponsorSkipPill(
         "interaction" -> stringResource(R.string.sponsor_category_interaction)
         else -> stringResource(R.string.sponsor_category_sponsor)
     }
+    val pillShape = remember { RoundedCornerShape(22.dp) }
+    val actionShape = remember { RoundedCornerShape(14.dp) }
 
     AnimatedVisibility(
         visible = visible,
@@ -58,10 +62,8 @@ fun SponsorSkipPill(
     ) {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(20.dp))
-                .background(YouTubeSurface)
-                .border(1.dp, Color(0x29FFFFFF), RoundedCornerShape(20.dp))
-                .padding(horizontal = 14.dp, vertical = 7.dp)
+                .phantomGlassSurface(shape = pillShape, shadowElevation = 10.dp)
+                .padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -70,11 +72,11 @@ fun SponsorSkipPill(
                 Icon(
                     imageVector = PhantomIcons.FastForward,
                     contentDescription = null,
-                    tint = Color(0xFFFFB142),
-                    modifier = Modifier.size(16.dp)
+                    tint = NeonAmber,
+                    modifier = Modifier.size(15.dp)
                 )
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
 
                 Text(
                     text = if (isManualMode) {
@@ -83,21 +85,21 @@ fun SponsorSkipPill(
                         stringResource(R.string.sponsor_pill_skipped, categoryLabel, skippedSeconds)
                     },
                     color = TextPrimary,
-                    fontSize = 12.sp,
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium
                 )
 
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(6.dp))
 
                 if (isManualMode) {
-                    // Manual Skip Button
-                    Row(
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
+                            .minimumInteractiveComponentSize()
+                            .clip(actionShape)
                             .background(YouTubeRed)
-                            .clickable(onClick = onSkip)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .iosBounceClick(scaleDown = 0.92f, onClick = onSkip)
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = stringResource(R.string.sponsor_pill_skip_button),
@@ -107,13 +109,13 @@ fun SponsorSkipPill(
                         )
                     }
                 } else {
-                    // Undo Button
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF2E2E2E))
-                            .clickable(onClick = onUndo)
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .minimumInteractiveComponentSize()
+                            .clip(actionShape)
+                            .background(OverlayButtonTint)
+                            .iosBounceClick(scaleDown = 0.92f, onClick = onUndo)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(

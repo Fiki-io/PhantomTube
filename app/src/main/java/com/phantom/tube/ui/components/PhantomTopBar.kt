@@ -127,6 +127,17 @@ fun PhantomStatusBarStrip(
     )
 }
 
+enum class HomeCategory(val labelResId: Int) {
+    ALL(R.string.cat_all),
+    TRENDING(R.string.cat_trending),
+    MUSIC(R.string.cat_music),
+    GAMING(R.string.cat_gaming),
+    NEWS(R.string.cat_news),
+    PODCAST(R.string.cat_podcast),
+    TECH(R.string.cat_tech),
+    ANIMATION(R.string.cat_animation)
+}
+
 /**
  * Top App Bar beranda:
  * - Logo Phantom & nama aplikasi
@@ -135,9 +146,9 @@ fun PhantomStatusBarStrip(
  */
 @Composable
 fun PhantomTopBar(
-    selectedCategory: String,
-    categories: List<String>,
-    onCategorySelected: (String) -> Unit,
+    selectedCategory: HomeCategory,
+    categories: List<HomeCategory> = HomeCategory.entries,
+    onCategorySelected: (HomeCategory) -> Unit,
     onSearchClick: () -> Unit,
     onSettingsClick: (() -> Unit)? = null,
     isVisible: Boolean = true,
@@ -210,19 +221,8 @@ fun PhantomTopBar(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     categories.forEach { cat ->
-                        val localizedCat = when (cat) {
-                            "Semua" -> stringResource(R.string.cat_all)
-                            "Trending" -> stringResource(R.string.cat_trending)
-                            "Musik" -> stringResource(R.string.cat_music)
-                            "Gaming" -> stringResource(R.string.cat_gaming)
-                            "Berita" -> stringResource(R.string.cat_news)
-                            "Podcast" -> stringResource(R.string.cat_podcast)
-                            "Teknologi" -> stringResource(R.string.cat_tech)
-                            "Animasi" -> stringResource(R.string.cat_animation)
-                            else -> cat
-                        }
                         PhantomChip(
-                            text = localizedCat,
+                            text = stringResource(cat.labelResId),
                             isSelected = cat == selectedCategory,
                             onClick = { onCategorySelected(cat) }
                         )

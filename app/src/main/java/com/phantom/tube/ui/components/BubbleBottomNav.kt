@@ -32,12 +32,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -141,7 +141,11 @@ fun BubbleBottomNav(
 
     val dockSurfaceBrush = remember {
         Brush.verticalGradient(
-            colors = listOf(BubbleDockBg, BubbleDockBgBottom)
+            colorStops = arrayOf(
+                0.0f to BubbleDockInnerSheen,
+                0.45f to BubbleDockBg,
+                1.0f to BubbleDockBgBottom
+            )
         )
     }
     val dockSpecularBorderBrush = remember {
@@ -150,14 +154,6 @@ fun BubbleBottomNav(
                 BubbleDockTopHighlight,
                 BubbleDockEdgeHighlight,
                 BubbleDockBottomRim
-            )
-        )
-    }
-    val dockInnerSheenBrush = remember {
-        Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.0f to BubbleDockInnerSheen,
-                0.45f to Color.Transparent
             )
         )
     }
@@ -197,16 +193,13 @@ fun BubbleBottomNav(
                 .width(animatedWidth)
                 .height(animatedHeight)
                 .shadow(
-                    elevation = if (isCompact) 10.dp else 16.dp,
+                    elevation = if (isCompact) 6.dp else 10.dp,
                     shape = dockShape,
                     ambientColor = BubbleDockAmbientShadow,
                     spotColor = BubbleDockAmbientShadow
                 )
                 .clip(dockShape)
                 .background(dockSurfaceBrush)
-                .drawBehind {
-                    drawRect(brush = dockInnerSheenBrush)
-                }
                 .border(
                     width = 0.85.dp,
                     brush = dockSpecularBorderBrush,
@@ -218,32 +211,38 @@ fun BubbleBottomNav(
                 val totalWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
                 val tabWidthPx = totalWidthPx / tabs.size
 
-                val effectivePosition = pagePositionProvider?.invoke() ?: activeIndex.toFloat()
-                val effectiveActiveIndex = (effectivePosition + 0.5f).toInt().coerceIn(0, tabs.size - 1)
+                val effectiveActiveIndex by remember(pagePositionProvider, activeIndex) {
+                    derivedStateOf {
+                        val pos = pagePositionProvider?.invoke() ?: activeIndex.toFloat()
+                        (pos + 0.5f).toInt().coerceIn(0, tabs.size - 1)
+                    }
+                }
 
                 val animatedTabPosition by animateFloatAsState(
-                    targetValue = effectivePosition,
-                    animationSpec = if (pagePositionProvider != null) {
-                        IosSpringSpecs.DockPillFollow
-                    } else {
-                        IosSpringSpecs.DockPillGlide
-                    },
+                    targetValue = activeIndex.toFloat(),
+                    animationSpec = IosSpringSpecs.DockPillGlide,
                     label = "dock_sliding_pill_pos"
                 )
 
-                val travelStretch = abs(effectivePosition - animatedTabPosition).coerceIn(0f, 1f)
                 val pillHorizontalInset = if (isCompact) 2.dp else 3.dp
 
                 // Pil indikator aktif kaca yang meluncur dan merenggang dinamis saat berpindah tab
                 Box(
                     modifier = Modifier
                         .offset {
-                            IntOffset((animatedTabPosition * tabWidthPx).roundToInt(), 0)
+                            val pos = pagePositionProvider?.invoke() ?: animatedTabPosition
+                            IntOffset((pos * tabWidthPx).roundToInt(), 0)
                         }
                         .width(maxWidth / tabs.size)
                         .fillMaxHeight()
                         .padding(horizontal = pillHorizontalInset, vertical = 1.dp)
                         .graphicsLayer {
+                            val travelStretch = if (pagePositionProvider != null) {
+                                val pos = pagePositionProvider()
+                                abs(pos - pos.roundToInt()).coerceIn(0f, 0.5f) * 2f
+                            } else {
+                                abs(activeIndex.toFloat() - animatedTabPosition).coerceIn(0f, 1f)
+                            }
                             scaleX = 1f + (travelStretch * 0.14f)
                             scaleY = 1f - (travelStretch * 0.08f)
                         }

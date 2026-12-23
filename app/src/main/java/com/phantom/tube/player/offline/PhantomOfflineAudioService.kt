@@ -25,6 +25,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import com.phantom.tube.core.image.ImageSuccessResult
 import com.phantom.tube.core.image.PhantomImageRequest
 import com.phantom.tube.core.image.phantomImageLoader
@@ -137,6 +138,7 @@ class PhantomOfflineAudioService : Service(), AudioManager.OnAudioFocusChangeLis
             releaseWakeLockSafe()
             abandonAudioFocus()
             stopForeground(STOP_FOREGROUND_REMOVE)
+            isInForeground = false
             stopSelf()
             return START_NOT_STICKY
         }
@@ -225,6 +227,8 @@ class PhantomOfflineAudioService : Service(), AudioManager.OnAudioFocusChangeLis
                     unregisterNoisyReceiver()
                     releaseWakeLockSafe()
                     abandonAudioFocus()
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    isInForeground = false
                     this@PhantomOfflineAudioService.stopSelf()
                 }
             })
@@ -260,9 +264,11 @@ class PhantomOfflineAudioService : Service(), AudioManager.OnAudioFocusChangeLis
     private fun registerNoisyReceiver() {
         if (!isNoisyReceiverRegistered) {
             try {
-                registerReceiver(
+                ContextCompat.registerReceiver(
+                    this,
                     becomingNoisyReceiver,
-                    IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+                    IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+                    ContextCompat.RECEIVER_NOT_EXPORTED
                 )
                 isNoisyReceiverRegistered = true
             } catch (_: Exception) {}

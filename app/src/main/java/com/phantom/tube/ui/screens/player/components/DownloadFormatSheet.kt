@@ -407,6 +407,17 @@ fun DownloadFormatSheet(
                                 color = TextMuted,
                                 fontSize = 12.sp
                             )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            TextButton(
+                                onClick = { PhantomDownloader.cancelDownload(context, video.id) }
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.player_cancel),
+                                    color = TextSecondary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
 
@@ -473,6 +484,17 @@ fun DownloadFormatSheet(
                                 color = TextSecondary,
                                 fontSize = 12.sp
                             )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            TextButton(
+                                onClick = { PhantomDownloader.cancelDownload(context, video.id) }
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.player_cancel),
+                                    color = TextSecondary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
 

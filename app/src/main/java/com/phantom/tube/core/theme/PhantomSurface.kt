@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -16,29 +15,25 @@ import androidx.compose.ui.unit.dp
 private val DefaultBorderColor = Color.White.copy(alpha = 0.12f)
 
 private val MiniGlassBgBrush = Brush.verticalGradient(
-    colors = listOf(BubbleDockBg, BubbleDockBgBottom)
+    colorStops = arrayOf(
+        0.0f to BubbleDockInnerSheen,
+        0.48f to BubbleDockBg,
+        1.0f to BubbleDockBgBottom
+    )
 )
 private val MiniGlassBorderBrush = Brush.verticalGradient(
     colors = listOf(BubbleDockTopHighlight, BubbleDockEdgeHighlight, BubbleDockBottomRim)
 )
-private val MiniGlassSheenBrush = Brush.verticalGradient(
-    colorStops = arrayOf(
-        0.0f to BubbleDockInnerSheen,
-        0.48f to Color.Transparent
-    )
-)
 
 private val SheetGlassBgBrush = Brush.verticalGradient(
-    colors = listOf(GlassSheetBgTop, GlassSheetBgBottom)
+    colorStops = arrayOf(
+        0.0f to GlassSheetInnerSheen,
+        0.22f to GlassSheetBgTop,
+        1.0f to GlassSheetBgBottom
+    )
 )
 private val SheetGlassBorderBrush = Brush.verticalGradient(
     colors = listOf(GlassSheetTopRim, GlassSheetEdgeRim, GlassSheetBottomRim)
-)
-private val SheetGlassSheenBrush = Brush.verticalGradient(
-    colorStops = arrayOf(
-        0.0f to GlassSheetInnerSheen,
-        0.22f to Color.Transparent
-    )
 )
 
 fun Modifier.phantomSurface(
@@ -61,25 +56,28 @@ fun Modifier.phantomSurface(
 
 fun Modifier.phantomGlassSurface(
     shape: Shape = RoundedCornerShape(16.dp),
-    shadowElevation: Dp = 12.dp,
+    shadowElevation: Dp = 8.dp,
     borderWidth: Dp = 0.85.dp
-): Modifier = this
-    .shadow(
-        elevation = shadowElevation,
-        shape = shape,
-        ambientColor = BubbleDockAmbientShadow,
-        spotColor = BubbleDockAmbientShadow
-    )
-    .clip(shape)
-    .background(brush = MiniGlassBgBrush, shape = shape)
-    .drawBehind {
-        drawRect(brush = MiniGlassSheenBrush)
+): Modifier {
+    val base = if (shadowElevation > 0.dp) {
+        this.shadow(
+            elevation = shadowElevation,
+            shape = shape,
+            ambientColor = BubbleDockAmbientShadow,
+            spotColor = BubbleDockAmbientShadow
+        )
+    } else {
+        this
     }
-    .border(
-        width = borderWidth,
-        brush = MiniGlassBorderBrush,
-        shape = shape
-    )
+    return base
+        .clip(shape)
+        .background(brush = MiniGlassBgBrush, shape = shape)
+        .border(
+            width = borderWidth,
+            brush = MiniGlassBorderBrush,
+            shape = shape
+        )
+}
 
 fun Modifier.phantomGlassSheet(
     shape: Shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
@@ -87,9 +85,6 @@ fun Modifier.phantomGlassSheet(
 ): Modifier = this
     .clip(shape)
     .background(brush = SheetGlassBgBrush, shape = shape)
-    .drawBehind {
-        drawRect(brush = SheetGlassSheenBrush)
-    }
     .border(
         width = borderWidth,
         brush = SheetGlassBorderBrush,

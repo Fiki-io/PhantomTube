@@ -1,5 +1,6 @@
 package com.phantom.tube.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -25,7 +26,7 @@ import com.phantom.tube.core.theme.YouTubeRed
  * - Unplayed: putih semi-transparan
  * - Buffered: putih sedikit lebih tebal
  * - Played: aksen YouTube Red
- * - Thumb: titik merah saat controls aktif
+ * - Thumb: titik merah yang membesar dengan halo halus saat digeser
  */
 @Composable
 fun PhantomScrubber(
@@ -41,6 +42,16 @@ fun PhantomScrubber(
     var dragTouchX by remember { mutableFloatStateOf(0f) }
 
     val activeFraction = if (isDragging) dragFraction else progress.coerceIn(0f, 1f)
+    val animatedTrackHeight by animateDpAsState(
+        targetValue = if (isDragging) 5.dp else 3.dp,
+        animationSpec = IosSpringSpecs.TopBarDp,
+        label = "scrubber_track_height"
+    )
+    val animatedThumbRadius by animateDpAsState(
+        targetValue = if (isDragging) 8.5.dp else 5.5.dp,
+        animationSpec = IosSpringSpecs.TopBarDp,
+        label = "scrubber_thumb_radius"
+    )
 
     Box(
         modifier = modifier
@@ -91,14 +102,14 @@ fun PhantomScrubber(
         Canvas(modifier = Modifier.matchParentSize()) {
             if (size.width <= 0f || size.height <= 0f) return@Canvas
 
-            val trackHeight = (if (!showThumb) size.height else if (isDragging) 4.5.dp.toPx() else 3.dp.toPx()).coerceAtMost(size.height)
-            val thumbRadius = if (isDragging) 8.dp.toPx() else 5.5.dp.toPx()
-            val yOffset = if (!showThumb) 0f else (size.height - trackHeight - (thumbRadius / 2f)).coerceAtLeast(0f)
-            val corner = CornerRadius(trackHeight / 2, trackHeight / 2)
+            val trackHeight = (if (!showThumb) size.height else animatedTrackHeight.toPx()).coerceAtMost(size.height)
+            val thumbRadius = animatedThumbRadius.toPx()
+            val yOffset = if (!showThumb) 0f else ((size.height - trackHeight) / 2f).coerceAtLeast(0f)
+            val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
 
             // 1. Base Track (unplayed)
             drawRoundRect(
-                color = Color.White.copy(alpha = 0.25f),
+                color = Color.White.copy(alpha = 0.24f),
                 topLeft = Offset(0f, yOffset),
                 size = Size(size.width, trackHeight),
                 cornerRadius = corner
@@ -108,7 +119,7 @@ fun PhantomScrubber(
             val bufferWidth = (size.width * bufferedFraction.coerceIn(0f, 1f)).coerceIn(0f, size.width)
             if (bufferWidth > 0f) {
                 drawRoundRect(
-                    color = Color.White.copy(alpha = 0.45f),
+                    color = Color.White.copy(alpha = 0.42f),
                     topLeft = Offset(0f, yOffset),
                     size = Size(bufferWidth, trackHeight),
                     cornerRadius = corner
@@ -132,6 +143,14 @@ fun PhantomScrubber(
                 val maxX = (size.width - thumbRadius).coerceAtLeast(minX)
                 val thumbX = if (maxX >= minX) playedWidth.coerceIn(minX, maxX) else size.width / 2f
                 val thumbY = yOffset + trackHeight / 2f
+
+                if (isDragging) {
+                    drawCircle(
+                        color = YouTubeRed.copy(alpha = 0.28f),
+                        radius = thumbRadius + 6.dp.toPx(),
+                        center = Offset(thumbX, thumbY)
+                    )
+                }
 
                 drawCircle(
                     color = YouTubeRed,

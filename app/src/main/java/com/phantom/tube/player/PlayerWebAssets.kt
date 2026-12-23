@@ -283,7 +283,7 @@ object PlayerWebAssets {
         function cancelAudioFade() {
             activeFadeSeq++;
             if (fadeTimerId) {
-                clearInterval(fadeTimerId);
+                cancelAnimationFrame(fadeTimerId);
                 fadeTimerId = null;
             }
         }
@@ -298,30 +298,28 @@ object PlayerWebAssets {
                 if (onComplete) onComplete();
                 return;
             }
-            var startTime = Date.now();
+            var startTime = performance.now ? performance.now() : Date.now();
             var isFadeIn = clampedTarget > startVol;
-            fadeTimerId = setInterval(function() {
+            function stepFade(nowTs) {
                 if (seq !== activeFadeSeq) {
-                    if (fadeTimerId) {
-                        clearInterval(fadeTimerId);
-                        fadeTimerId = null;
-                    }
+                    fadeTimerId = null;
                     return;
                 }
-                var elapsed = Date.now() - startTime;
-                var t = Math.min(1, elapsed / durationMs);
+                var now = (typeof nowTs === 'number') ? nowTs : (performance.now ? performance.now() : Date.now());
+                var elapsed = now - startTime;
+                var t = Math.min(1, Math.max(0, elapsed / durationMs));
                 var eased = isFadeIn ? (t * t) : (1 - Math.pow(1 - t, 1.5));
                 var nextVol = startVol + (clampedTarget - startVol) * eased;
                 applyHostVolume(nextVol);
                 if (t >= 1) {
-                    if (fadeTimerId) {
-                        clearInterval(fadeTimerId);
-                        fadeTimerId = null;
-                    }
+                    fadeTimerId = null;
                     applyHostVolume(clampedTarget);
                     if (onComplete) onComplete();
+                } else {
+                    fadeTimerId = requestAnimationFrame(stepFade);
                 }
-            }, 30);
+            }
+            fadeTimerId = requestAnimationFrame(stepFade);
         }
 
         function ensureHostAudioFull() {
@@ -804,7 +802,6 @@ video.html5-main-video, .html5-video-container video {
 
 /* 1. Endscreen elements & annotations (video cards, playlists, videowall) */
 .ytp-ce-element,
-.ytp-ce-element *,
 .ytp-ce-video,
 .ytp-ce-channel,
 .ytp-ce-playlist,
@@ -819,39 +816,18 @@ video.html5-main-video, .html5-video-container video {
 .ytp-ce-element-shadow,
 .ytp-ce-hide-button-container,
 .html5-endscreen,
-.html5-endscreen *,
 .html5-ypc-endscreen,
-.html5-ypc-endscreen *,
 .modern-videowall-endscreen,
-.modern-videowall-endscreen *,
 .video-annotations,
-.video-annotations *,
 .video-legacy-annotations,
-.video-legacy-annotations *,
 .ytp-endscreen-content,
-.ytp-endscreen-content *,
 .ytp-endscreen-next,
 .ytp-endscreen-paginate,
 .ytp-endscreen-previous,
 .ytp-endscreen-takeover,
 .ytp-videowall-still,
-.ytp-videowall-still *,
 .iv-card,
-.iv-card *,
-.iv-promo,
-.iv-promo *,
-[class*="ytp-ce"],
-[class*="ytp-ce"] *,
-[class*="endscreen"],
-[class*="endscreen"] *,
-[class*="annotation"],
-[class*="annotation"] *,
-[class*="videowall"],
-[class*="videowall"] *,
-[class*="iv-card"],
-[class*="iv-card"] *,
-[class*="iv-promo"],
-[class*="iv-promo"] * {
+.iv-promo {
     display: none !important;
     opacity: 0 !important;
     visibility: hidden !important;
@@ -866,39 +842,20 @@ video.html5-main-video, .html5-video-container video {
 
 /* 2. Play/Pause bezel animation, large play button & center overlays */
 .ytp-bezel,
-.ytp-bezel *,
 .ytp-bezel-icon,
-.ytp-bezel-icon *,
 .ytp-bezel-text,
 .ytp-bezel-text-wrapper,
 .ytp-large-play-button,
-.ytp-large-play-button *,
 .ytp-large-play-button-bg,
 .ytp-play-button,
-.ytp-play-button *,
 button.ytp-play-button,
 .ytp-pause-overlay,
-.ytp-pause-overlay *,
 .ytp-pause-overlay-backdrop,
 .ytp-pause-overlay-container,
 .ytp-cued-thumbnail-overlay,
 .ytp-cued-thumbnail-overlay-image,
 .ytp-spinner,
-.ytp-paid-content-overlay,
-[class*="ytp-bezel"],
-[class*="ytp-bezel"] *,
-[class*="ytp-large-play"],
-[class*="ytp-large-play"] *,
-[class*="ytp-play-button"],
-[class*="ytp-play-button"] *,
-[class*="ytp-pause"],
-[class*="ytp-pause"] *,
-button[aria-label*="Play"],
-button[aria-label*="Putar"],
-button[aria-label*="Pause"],
-button[aria-label*="Jeda"],
-button[aria-label*="Share"],
-button[aria-label*="Bagikan"] {
+.ytp-paid-content-overlay {
     display: none !important;
     opacity: 0 !important;
     visibility: hidden !important;
@@ -915,16 +872,11 @@ button[aria-label*="Bagikan"] {
 
 /* 3. Bottom controls, progress bar & gradient */
 .ytp-chrome-bottom,
-.ytp-chrome-bottom *,
 .ytp-progress-bar-container,
-.ytp-progress-bar-container *,
 .ytp-progress-bar,
-.ytp-progress-bar *,
 .ytp-play-progress,
 .ytp-load-progress,
-.ytp-gradient-bottom,
-[class*="ytp-chrome-bottom"],
-[class*="ytp-chrome-bottom"] * {
+.ytp-gradient-bottom {
     display: none !important;
     opacity: 0 !important;
     visibility: hidden !important;
@@ -939,11 +891,8 @@ button[aria-label*="Bagikan"] {
 
 /* 4. Top bar, titles, channel logo/avatar & share button */
 .ytp-chrome-top,
-.ytp-chrome-top *,
 .ytp-title,
-.ytp-title *,
 .ytp-title-channel,
-.ytp-title-channel *,
 .ytp-title-channel-logo,
 .ytp-title-channel-name,
 span.ytp-title-channel-name,
@@ -953,34 +902,16 @@ a.ytp-title-channel,
 .ytp-title-expanded,
 .ytp-title-show-expanded,
 .ytp-share-button,
-.ytp-share-button *,
 .ytp-share-panel,
-.ytp-share-panel *,
 .ytp-gradient-top,
 .ytp-cards-teaser,
-.ytp-cards-teaser *,
 .ytp-cards-button,
-.ytp-cards-button *,
-[class*="ytp-chrome-top"],
-[class*="ytp-chrome-top"] *,
-[class*="ytp-title"],
-[class*="ytp-title"] *,
-[class*="ytp-share"],
-[class*="ytp-share"] *,
-[class*="cards-teaser"],
-[class*="cards-teaser"] *,
-[class*="channel"],
-[class*="channel"] *,
-[class*="avatar"],
-[class*="avatar"] *,
 a[href*="/@"],
 a[href*="/channel/"],
 a[href*="/user/"],
 a[href*="/c/"],
 img[src*="ggpht.com"],
-img[src*="googleusercontent.com"],
-[style*="ggpht.com"],
-[style*="googleusercontent.com"] {
+img[src*="googleusercontent.com"] {
     display: none !important;
     opacity: 0 !important;
     visibility: hidden !important;
@@ -995,17 +926,8 @@ img[src*="googleusercontent.com"],
 
 /* 5. Watermarks, YouTube logo & impression links */
 .ytp-watermark,
-.ytp-watermark *,
 .ytp-youtube-button,
-.ytp-youtube-button *,
 .ytp-impression-link,
-.ytp-impression-link *,
-[class*="ytp-watermark"],
-[class*="ytp-watermark"] *,
-[class*="ytp-youtube"],
-[class*="ytp-youtube"] *,
-[class*="ytp-impression"],
-[class*="ytp-impression"] *,
 a[href*="youtube.com/watch"] {
     display: none !important;
     opacity: 0 !important;
@@ -1296,11 +1218,17 @@ a[href*="youtube.com/watch"] {
             } catch(e) {}
         }
 
+        function setStyleIfNeeded(el, prop, val) {
+            if (el && el.style && el.style.getPropertyValue(prop) !== val) {
+                el.style.setProperty(prop, val, 'important');
+            }
+        }
+
         try {
             var player = document.querySelector('.html5-video-player');
             if (player) {
-                player.style.setProperty('width', '100%', 'important');
-                player.style.setProperty('height', '100%', 'important');
+                setStyleIfNeeded(player, 'width', '100%');
+                setStyleIfNeeded(player, 'height', '100%');
                 if (player.children) {
                     var kids = player.children;
                     for (var k = 0; k < kids.length; k++) {
@@ -1317,19 +1245,19 @@ a[href*="youtube.com/watch"] {
                 }
             }
             var container = document.querySelector('.html5-video-container');
-            if (container && container.style) {
-                container.style.setProperty('width', '100%', 'important');
-                container.style.setProperty('height', '100%', 'important');
-                container.style.setProperty('top', '0px', 'important');
-                container.style.setProperty('left', '0px', 'important');
+            if (container) {
+                setStyleIfNeeded(container, 'width', '100%');
+                setStyleIfNeeded(container, 'height', '100%');
+                setStyleIfNeeded(container, 'top', '0px');
+                setStyleIfNeeded(container, 'left', '0px');
             }
             var vid = document.querySelector('video.html5-main-video') || document.querySelector('video');
-            if (vid && vid.style) {
-                vid.style.setProperty('width', '100%', 'important');
-                vid.style.setProperty('height', '100%', 'important');
-                vid.style.setProperty('top', '0px', 'important');
-                vid.style.setProperty('left', '0px', 'important');
-                vid.style.setProperty('object-fit', 'contain', 'important');
+            if (vid) {
+                setStyleIfNeeded(vid, 'width', '100%');
+                setStyleIfNeeded(vid, 'height', '100%');
+                setStyleIfNeeded(vid, 'top', '0px');
+                setStyleIfNeeded(vid, 'left', '0px');
+                setStyleIfNeeded(vid, 'object-fit', 'contain');
             }
             var deadNodes = document.querySelectorAll('.ytp-pause-overlay, .ytp-share-panel, .ytp-watermark, .ytp-paid-content-overlay, .ytp-cued-thumbnail-overlay');
             for (var d = 0; d < deadNodes.length; d++) {
@@ -1505,7 +1433,7 @@ a[href*="youtube.com/watch"] {
                     clean();
                     reportIframeQuality();
                     if (!qualityReportInterval) {
-                        qualityReportInterval = setInterval(reportIframeQuality, 4000);
+                        qualityReportInterval = setInterval(reportIframeQuality, 8000);
                     }
                 }
             } catch(err) {}
@@ -1522,6 +1450,7 @@ a[href*="youtube.com/watch"] {
 
     var lastQualityReportKey = '';
     function reportIframeQuality() {
+        if (isIframeBackground) return;
         try {
             var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
             if (p) {
@@ -1606,7 +1535,7 @@ a[href*="youtube.com/watch"] {
     document.addEventListener('canplay', enforceAudioHealth, true);
     document.addEventListener('volumechange', enforceAudioHealth, true);
 
-    qualityReportInterval = setInterval(reportIframeQuality, 4000);
+    qualityReportInterval = setInterval(reportIframeQuality, 8000);
     document.addEventListener('DOMContentLoaded', reportIframeQuality);
     window.addEventListener('load', reportIframeQuality);
 })();

@@ -11,9 +11,23 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.net.URI
 import java.util.concurrent.TimeUnit
 
 object PhantomDownloadEngine {
+
+    internal fun isSafeHttpsUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        if (trimmed.isBlank()) return false
+        return try {
+            val uri = URI(trimmed)
+            uri.scheme.equals("https", ignoreCase = true) &&
+                !uri.host.isNullOrBlank() &&
+                uri.userInfo == null
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     private val client: PhantomHttpClient by lazy {
         (PhantomApp.sharedClientInstance?.newBuilder() ?: PhantomHttpClient.Builder())
@@ -112,18 +126,28 @@ object PhantomDownloadEngine {
                     .header("User-Agent", userAgent)
                     .build()
 
-                val tokenKey = client.newCall(keyReq).execute().use { resp ->
-                    val body = resp.body?.string() ?: ""
-                    val json = JSONObject(body)
-                    json.optString("key", "")
+                val (keyHttpCode, tokenKey) = client.newCall(keyReq).execute().use { resp ->
+                    val code = resp.code
+                    val body = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful || body.isBlank()) {
+                        code to ""
+                    } else {
+                        val parsedKey = runCatching { JSONObject(body).optString("key", "") }.getOrDefault("")
+                        code to parsedKey
+                    }
                 }
 
                 if (tokenKey.isBlank()) {
-                    if (attempt < 3) {
+                    val isRetryable = keyHttpCode in 200..299 || keyHttpCode == 429 || keyHttpCode >= 500
+                    lastError = Exception(
+                        if (keyHttpCode !in 200..299) "$defaultConvertError (HTTP $keyHttpCode)"
+                        else defaultConvertError
+                    )
+                    if (isRetryable && attempt < 3) {
                         delay(1000)
                         continue
                     }
-                    return@withContext Result.failure(Exception(defaultConvertError))
+                    return@withContext Result.failure(lastError)
                 }
 
                 // Step 2: Submit conversion request with target format parameters
@@ -154,15 +178,36 @@ object PhantomDownloadEngine {
                     .post(formBody)
                     .build()
 
-                val convJson = client.newCall(convReq).execute().use { resp ->
-                    val body = resp.body?.string() ?: ""
-                    JSONObject(body)
+                val (convHttpCode, convJson) = client.newCall(convReq).execute().use { resp ->
+                    val code = resp.code
+                    val body = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful || body.isBlank()) {
+                        code to null
+                    } else {
+                        code to runCatching { JSONObject(body) }.getOrNull()
+                    }
                 }
 
-                val downloadUrl = convJson.optString("url", "")
+                if (convJson == null) {
+                    val isRetryable = convHttpCode == 429 || convHttpCode >= 500
+                    lastError = Exception(
+                        if (convHttpCode !in 200..299) "$defaultConvertError (HTTP $convHttpCode)"
+                        else defaultConvertError
+                    )
+                    if (isRetryable && attempt < 3) {
+                        delay(1200)
+                        continue
+                    }
+                    return@withContext Result.failure(lastError)
+                }
+
+                val downloadUrl = convJson.optString("url", "").trim()
                 val filename = convJson.optString("filename", "Phantom_${quality.qualityValue}.$formatParam")
 
                 if (downloadUrl.isNotBlank()) {
+                    if (!isSafeHttpsUrl(downloadUrl)) {
+                        return@withContext Result.failure(Exception(defaultConvertError))
+                    }
                     return@withContext Result.success(
                         DownloadResult(
                             url = downloadUrl,
@@ -177,7 +222,12 @@ object PhantomDownloadEngine {
                         continue
                     }
                     lastError = Exception(errMsg.ifBlank { defaultConvertError })
+                    if (!errMsg.contains("progress", ignoreCase = true)) {
+                        break
+                    }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 lastError = e
                 if (attempt < 3) {

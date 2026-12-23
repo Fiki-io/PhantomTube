@@ -39,6 +39,9 @@ jobs:
       - name: Build Release APK
         run: ./gradlew assembleRelease --build-cache --parallel
 
+      - name: Print APK SHA-256
+        run: sha256sum app/build/outputs/apk/release/*.apk
+
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:

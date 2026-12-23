@@ -46,6 +46,14 @@ class PhantomImageLoader internal constructor(
         override fun initialValue(): ByteArray = ByteArray(16 * 1024)
     }
 
+    private val downloadStreamBuffer = object : ThreadLocal<ByteArray>() {
+        override fun initialValue(): ByteArray = ByteArray(16 * 1024)
+    }
+
+    private val sha256Digest = object : ThreadLocal<MessageDigest>() {
+        override fun initialValue(): MessageDigest = MessageDigest.getInstance("SHA-256")
+    }
+
     private val bitmapRamCache = object : LruCache<String, Bitmap>(
         (memoryCache?.maxSizeBytes ?: (8 * 1024 * 1024)).coerceIn(1024 * 1024, 32 * 1024 * 1024)
     ) {
@@ -159,12 +167,16 @@ class PhantomImageLoader internal constructor(
                 if (!resp.isSuccessful) return null
                 val stream = resp.body?.byteStream() ?: return null
                 var totalWritten = 0L
+                val maxImageBytes = MAX_DOWNLOAD_BYTES
+                val declaredLen = resp.body?.contentLength() ?: -1L
+                if (declaredLen > maxImageBytes) return null
+                val buf = downloadStreamBuffer.get() ?: ByteArray(16 * 1024)
                 FileOutputStream(tempFile).use { out ->
-                    val buf = ByteArray(16 * 1024)
                     var read: Int
                     while (stream.read(buf).also { read = it } != -1) {
-                        out.write(buf, 0, read)
                         totalWritten += read
+                        if (totalWritten > maxImageBytes) return null
+                        out.write(buf, 0, read)
                     }
                     out.flush()
                 }
@@ -253,12 +265,9 @@ class PhantomImageLoader internal constructor(
             }
         }
 
-        val mime = boundsOpts.outMimeType?.lowercase().orEmpty()
-        val needsAlpha = !request.allowRgb565 ||
-            request.bitmapConfig == Bitmap.Config.ARGB_8888 ||
-            mime == "image/png" ||
-            mime == "image/webp"
-        val resolvedConfig = if (needsAlpha) Bitmap.Config.ARGB_8888 else defaultConfig
+        val forceArgb = !request.allowRgb565 || request.bitmapConfig == Bitmap.Config.ARGB_8888
+        // BitmapFactory automatically upgrades RGB_565 to ARGB_8888 when an image actually has alpha.
+        val resolvedConfig = if (forceArgb) Bitmap.Config.ARGB_8888 else defaultConfig
 
         val decodeOpts = BitmapFactory.Options().apply {
             inSampleSize = sampleSize
@@ -288,12 +297,16 @@ class PhantomImageLoader internal constructor(
     }
 
     private fun sha256Hex(input: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-        val sb = StringBuilder(digest.size * 2)
-        for (b in digest) {
-            sb.append(String.format("%02x", b))
+        val md = sha256Digest.get() ?: MessageDigest.getInstance("SHA-256")
+        md.reset()
+        val digest = md.digest(input.toByteArray(Charsets.UTF_8))
+        val out = CharArray(digest.size * 2)
+        for (i in digest.indices) {
+            val v = digest[i].toInt() and 0xFF
+            out[i * 2] = HEX_CHARS[v ushr 4]
+            out[i * 2 + 1] = HEX_CHARS[v and 0x0F]
         }
-        return sb.toString()
+        return String(out)
     }
 
     class Builder(private val context: Context) {
@@ -334,6 +347,9 @@ class PhantomImageLoader internal constructor(
     }
 
     companion object {
+        private const val MAX_DOWNLOAD_BYTES = 10L * 1024L * 1024L
+        private val HEX_CHARS = "0123456789abcdef".toCharArray()
+
         @Volatile
         private var instance: PhantomImageLoader? = null
 

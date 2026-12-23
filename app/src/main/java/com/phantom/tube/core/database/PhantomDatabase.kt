@@ -216,12 +216,13 @@ class PhantomDatabase private constructor(context: Context) :
         }
 
         private fun queryHistory(limit: Int?): List<WatchHistoryEntity> {
+            val args = if (limit != null) arrayOf(limit.coerceAtLeast(1).toString()) else null
             val sql = buildString {
                 append("SELECT videoId, title, channelTitle, channelId, thumbnailUrl, durationText, lastPositionMs, durationMs, watchedAt FROM watch_history ORDER BY watchedAt DESC")
-                if (limit != null) append(" LIMIT $limit")
+                if (limit != null) append(" LIMIT ?")
             }
             val list = ArrayList<WatchHistoryEntity>()
-            readableDatabase.rawQuery(sql, null).use { c ->
+            readableDatabase.rawQuery(sql, args).use { c ->
                 while (c.moveToNext()) {
                     list.add(
                         WatchHistoryEntity(
@@ -304,10 +305,11 @@ class PhantomDatabase private constructor(context: Context) :
         }
 
         override fun getRecentHistory(limit: Int): Flow<List<SearchHistoryEntity>> = observeTable("search_history") {
+            val safeLimit = limit.coerceAtLeast(1).toString()
             val list = ArrayList<SearchHistoryEntity>()
             readableDatabase.rawQuery(
-                "SELECT `query`, searchedAt FROM search_history ORDER BY searchedAt DESC LIMIT $limit",
-                null
+                "SELECT `query`, searchedAt FROM search_history ORDER BY searchedAt DESC LIMIT ?",
+                arrayOf(safeLimit)
             ).use { c ->
                 while (c.moveToNext()) {
                     list.add(SearchHistoryEntity(query = c.getString(0), searchedAt = c.getLong(1)))
@@ -366,12 +368,13 @@ class PhantomDatabase private constructor(context: Context) :
         }
 
         private fun querySubscriptions(limit: Int?): List<SubscriptionEntity> {
+            val args = if (limit != null) arrayOf(limit.coerceAtLeast(1).toString()) else null
             val sql = buildString {
                 append("SELECT channelId, channelTitle, channelHandle, channelAvatarUrl, subscriberCountText, subscribedAt FROM subscriptions ORDER BY subscribedAt DESC")
-                if (limit != null) append(" LIMIT $limit")
+                if (limit != null) append(" LIMIT ?")
             }
             val list = ArrayList<SubscriptionEntity>()
-            readableDatabase.rawQuery(sql, null).use { c ->
+            readableDatabase.rawQuery(sql, args).use { c ->
                 while (c.moveToNext()) {
                     list.add(
                         SubscriptionEntity(

@@ -294,15 +294,6 @@
     <string name="update_dialog_later">Позже</string>
     <string name="update_dialog_exit">Выход</string>
     <string name="update_dialog_update_now">Обновить сейчас</string>
-    <string name="update_dialog_downloading_title">Загрузка обновления...</string>
-    <string name="update_dialog_percent_done">%1$s%% завершено</string>
-    <string name="update_dialog_prep_download">Подготовка загрузки...</string>
-    <string name="update_dialog_auto_install_note">Приложение автоматически предложит установку после завершения загрузки.</string>
-    <string name="update_dialog_perm_title">Требуется разрешение на установку</string>
-    <string name="update_dialog_perm_desc">Чтобы обновить Phantom автоматически, разрешите установку приложений из этого источника в настройках устройства.</string>
-    <string name="update_dialog_open_settings">Открыть настройки</string>
-    <string name="update_dialog_failed_title">Ошибка обновления</string>
-    <string name="update_dialog_download_failed">Не удалось скачать APK. Проверьте подключение к интернету.</string>
 
     <!-- Settings & Privacy & Feedback -->
     <string name="settings_privacy_policy_title">Политика конфиденциальности</string>
@@ -425,7 +416,6 @@
     <string name="download_storage_permission_denied">Для сохранения загрузок на этой версии Android требуется разрешение на доступ к памяти</string>
     <string name="action_open_settings">Открыть настройки</string>
     <string name="action_more_options">Дополнительно</string>
-    <string name="update_dialog_install_failed">Не удалось открыть установщик</string>
     <string name="channel_verified">Подтверждено</string>
     <string name="channel_handle_label">Псевдоним</string>
     <string name="channel_subscribers_label">Подписчики</string>

@@ -1,12 +1,8 @@
 package com.phantom.tube.ui.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,13 +10,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -61,35 +58,29 @@ import com.phantom.tube.core.theme.BrandMarkRimTop
 import com.phantom.tube.core.theme.BrandTextFillBottom
 import com.phantom.tube.core.theme.BrandTextFillMid
 import com.phantom.tube.core.theme.BrandTextFillTop
-import com.phantom.tube.core.theme.BrandTextGlowCrimson
-import com.phantom.tube.core.theme.BrandTextGlowInner
 import com.phantom.tube.core.theme.BrandTextGlowOuter
-import com.phantom.tube.core.theme.BrandTextRimBright
-import com.phantom.tube.core.theme.BrandTextRimSoft
 import com.phantom.tube.core.theme.BrandTextSheenPeak
 import com.phantom.tube.core.theme.PhantomBrandFontFamily
 
-private const val SHEEN_ACTIVE_WINDOW = 0.34f
 private const val EMBLEM_GRID_SIZE = 108f
+private const val ENTRY_SHEEN_DURATION_MS = 1400
 
 @Composable
 fun PhantomBrandHeader(
     modifier: Modifier = Modifier,
     markSize: Dp = 34.dp
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "phantom_brand_sheen")
-    val sheenCycle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = PhantomMotion.BrandSheenDurationMs,
+    // Run a single subtle specular arrival sweep instead of a permanent 60-120fps loop.
+    val sheenAnim = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        sheenAnim.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = ENTRY_SHEEN_DURATION_MS,
                 easing = LinearEasing
-            ),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "phantom_sheen_cycle"
-    )
+            )
+        )
+    }
 
     Row(
         modifier = modifier.testTag("top_bar_brand_header"),
@@ -97,7 +88,7 @@ fun PhantomBrandHeader(
     ) {
         PhantomBrandMark(
             size = markSize,
-            sheenCycle = sheenCycle,
+            sheenCycleProvider = { sheenAnim.value },
             contentDescription = stringResource(R.string.app_logo_desc)
         )
 
@@ -105,7 +96,7 @@ fun PhantomBrandHeader(
 
         PhantomWordmark(
             text = stringResource(R.string.app_brand_name),
-            sheenCycle = sheenCycle
+            sheenProgressProvider = { sheenAnim.value }
         )
     }
 }
@@ -117,145 +108,170 @@ fun PhantomBrandMark(
     contentDescription: String,
     modifier: Modifier = Modifier
 ) {
-    val emblemPath = remember { buildPhantomMonogramPath() }
-    val markSheenProgress = (sheenCycle / (SHEEN_ACTIVE_WINDOW * 0.45f)).coerceIn(0f, 1.5f)
+    PhantomBrandMark(
+        size = size,
+        sheenCycleProvider = { sheenCycle },
+        contentDescription = contentDescription,
+        modifier = modifier
+    )
+}
 
-    Canvas(
+@Composable
+private fun PhantomBrandMark(
+    size: Dp,
+    sheenCycleProvider: () -> Float,
+    contentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    val emblemPath = remember { buildPhantomMonogramPath() }
+
+    Box(
         modifier = modifier
             .size(size)
             .semantics { this.contentDescription = contentDescription }
-            .drawBehind {
-                val radius = this.size.minDimension * 0.78f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(BrandMarkAmbientWhite, Color.Transparent),
-                        center = Offset(this.size.width * 0.32f, this.size.height * 0.28f),
-                        radius = radius
-                    ),
-                    radius = radius,
-                    center = Offset(this.size.width * 0.32f, this.size.height * 0.28f)
+            .drawWithCache {
+                val w = this.size.width
+                val h = this.size.height
+                val corner = CornerRadius(w * 0.29f, h * 0.29f)
+                val borderStroke = (w * 0.036f).coerceAtLeast(1.2f)
+                val inset = borderStroke / 2f
+                val innerTopLeft = Offset(inset, inset)
+                val innerSize = Size(w - borderStroke, h - borderStroke)
+                val scaleX = w / EMBLEM_GRID_SIZE
+                val scaleY = h / EMBLEM_GRID_SIZE
+
+                val ambientRadius = this.size.minDimension * 0.78f
+                val whiteCenter = Offset(w * 0.32f, h * 0.28f)
+                val crimsonCenter = Offset(w * 0.72f, h * 0.76f)
+                val ambientWhiteBrush = Brush.radialGradient(
+                    colors = listOf(BrandMarkAmbientWhite, Color.Transparent),
+                    center = whiteCenter,
+                    radius = ambientRadius
                 )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(BrandMarkAmbientCrimson, Color.Transparent),
-                        center = Offset(this.size.width * 0.72f, this.size.height * 0.76f),
-                        radius = radius
-                    ),
-                    radius = radius,
-                    center = Offset(this.size.width * 0.72f, this.size.height * 0.76f)
+                val ambientCrimsonBrush = Brush.radialGradient(
+                    colors = listOf(BrandMarkAmbientCrimson, Color.Transparent),
+                    center = crimsonCenter,
+                    radius = ambientRadius
                 )
-            }
-    ) {
-        val w = this.size.width
-        val h = this.size.height
-        val corner = CornerRadius(w * 0.29f, h * 0.29f)
-        val borderStroke = (w * 0.036f).coerceAtLeast(1.2f)
-        val inset = borderStroke / 2f
-        val innerSize = Size(w - borderStroke, h - borderStroke)
-
-        // Smoked liquid-glass squircle base
-        drawRoundRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(BrandMarkBgTop, BrandMarkBgBottom),
-                startY = 0f,
-                endY = h
-            ),
-            topLeft = Offset(inset, inset),
-            size = innerSize,
-            cornerRadius = corner
-        )
-
-        // Upper-left diagonal glass reflection
-        drawRoundRect(
-            brush = Brush.linearGradient(
-                colors = listOf(BrandMarkGlassSheen, Color.Transparent),
-                start = Offset(0f, 0f),
-                end = Offset(w * 0.78f, h * 0.68f)
-            ),
-            topLeft = Offset(inset, inset),
-            size = innerSize,
-            cornerRadius = corner
-        )
-
-        val scaleX = w / EMBLEM_GRID_SIZE
-        val scaleY = h / EMBLEM_GRID_SIZE
-
-        // Offset crimson-tinted "phantom" afterimage layer
-        withTransform({
-            translate(left = w * 0.052f, top = h * 0.032f)
-            scale(scaleX = scaleX, scaleY = scaleY, pivot = Offset.Zero)
-        }) {
-            drawPath(
-                path = emblemPath,
-                color = BrandMarkGhostFill
-            )
-        }
-
-        // Primary geometric "P + Play" monogram with metallic fill & luminous rim
-        withTransform({
-            scale(scaleX = scaleX, scaleY = scaleY, pivot = Offset.Zero)
-        }) {
-            drawPath(
-                path = emblemPath,
-                brush = Brush.verticalGradient(
+                val bgBrush = Brush.verticalGradient(
+                    colors = listOf(BrandMarkBgTop, BrandMarkBgBottom),
+                    startY = 0f,
+                    endY = h
+                )
+                val glassSheenBrush = Brush.linearGradient(
+                    colors = listOf(BrandMarkGlassSheen, Color.Transparent),
+                    start = Offset.Zero,
+                    end = Offset(w * 0.78f, h * 0.68f)
+                )
+                val monogramFillBrush = Brush.verticalGradient(
                     colors = listOf(BrandMarkFillTop, BrandMarkFillMid, BrandMarkFillBottom),
                     startY = 26f,
                     endY = 84f
                 )
-            )
-            drawPath(
-                path = emblemPath,
-                color = BrandMarkInnerRim,
-                style = Stroke(width = 1.6f, join = StrokeJoin.Round)
-            )
-        }
+                val outerRimBrush = Brush.linearGradient(
+                    colors = listOf(BrandMarkRimTop, BrandMarkRimMid, BrandMarkRimCrimson),
+                    start = Offset.Zero,
+                    end = Offset(w, h)
+                )
+                val innerRimStroke = Stroke(width = 1.6f, join = StrokeJoin.Round)
+                val borderStrokeStyle = Stroke(width = borderStroke)
+                val glintStrokeStyle = Stroke(width = borderStroke * 1.15f)
 
-        // Edge-lit outer squircle rim border
-        drawRoundRect(
-            brush = Brush.linearGradient(
-                colors = listOf(BrandMarkRimTop, BrandMarkRimMid, BrandMarkRimCrimson),
-                start = Offset(0f, 0f),
-                end = Offset(w, h)
-            ),
-            topLeft = Offset(inset, inset),
-            size = innerSize,
-            cornerRadius = corner,
-            style = Stroke(width = borderStroke)
-        )
+                onDrawBehind {
+                    drawCircle(
+                        brush = ambientWhiteBrush,
+                        radius = ambientRadius,
+                        center = whiteCenter
+                    )
+                    drawCircle(
+                        brush = ambientCrimsonBrush,
+                        radius = ambientRadius,
+                        center = crimsonCenter
+                    )
 
-        // Traveling specular glint along the glass badge rim
-        if (markSheenProgress in 0.01f..1.25f) {
-            val glintX = w * (markSheenProgress - 0.15f)
-            val band = w * 0.38f
-            drawRoundRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(Color.Transparent, BrandTextSheenPeak.copy(alpha = 0.85f), Color.Transparent),
-                    start = Offset(glintX - band, 0f),
-                    end = Offset(glintX + band, h * 0.85f)
-                ),
-                topLeft = Offset(inset, inset),
-                size = innerSize,
-                cornerRadius = corner,
-                style = Stroke(width = borderStroke * 1.15f)
-            )
-        }
-    }
+                    // Smoked liquid-glass squircle base + upper-left reflection
+                    drawRoundRect(
+                        brush = bgBrush,
+                        topLeft = innerTopLeft,
+                        size = innerSize,
+                        cornerRadius = corner
+                    )
+                    drawRoundRect(
+                        brush = glassSheenBrush,
+                        topLeft = innerTopLeft,
+                        size = innerSize,
+                        cornerRadius = corner
+                    )
+
+                    // Offset crimson-tinted "phantom" afterimage layer
+                    withTransform({
+                        translate(left = w * 0.052f, top = h * 0.032f)
+                        scale(scaleX = scaleX, scaleY = scaleY, pivot = Offset.Zero)
+                    }) {
+                        drawPath(
+                            path = emblemPath,
+                            color = BrandMarkGhostFill
+                        )
+                    }
+
+                    // Primary geometric "P + Play" monogram with metallic fill & luminous rim
+                    withTransform({
+                        scale(scaleX = scaleX, scaleY = scaleY, pivot = Offset.Zero)
+                    }) {
+                        drawPath(
+                            path = emblemPath,
+                            brush = monogramFillBrush
+                        )
+                        drawPath(
+                            path = emblemPath,
+                            color = BrandMarkInnerRim,
+                            style = innerRimStroke
+                        )
+                    }
+
+                    // Edge-lit outer squircle rim border
+                    drawRoundRect(
+                        brush = outerRimBrush,
+                        topLeft = innerTopLeft,
+                        size = innerSize,
+                        cornerRadius = corner,
+                        style = borderStrokeStyle
+                    )
+
+                    val progress = sheenCycleProvider()
+                    if (progress in 0.02f..0.98f) {
+                        val glintX = w * (progress * 1.4f - 0.2f)
+                        val band = w * 0.38f
+                        drawRoundRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    BrandTextSheenPeak.copy(alpha = 0.75f),
+                                    Color.Transparent
+                                ),
+                                start = Offset(glintX - band, 0f),
+                                end = Offset(glintX + band, h * 0.85f)
+                            ),
+                            topLeft = innerTopLeft,
+                            size = innerSize,
+                            cornerRadius = corner,
+                            style = glintStrokeStyle
+                        )
+                    }
+                }
+            }
+    )
 }
 
 @Composable
 private fun PhantomWordmark(
     text: String,
-    sheenCycle: Float,
+    sheenProgressProvider: () -> Float,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
-    var textWidthPx by remember { mutableFloatStateOf(320f) }
     var textHeightPx by remember { mutableFloatStateOf(64f) }
-
-    val rimStrokePx = with(density) { 1.15.dp.toPx() }
-    val outerGlowBlurPx = with(density) { 8.dp.toPx() }
-    val crimsonGlowBlurPx = with(density) { 6.dp.toPx() }
-    val crimsonOffsetPx = with(density) { 0.8.dp.toPx() }
+    val glowBlurPx = with(density) { 5.dp.toPx() }
 
     val baseStyle = remember {
         TextStyle(
@@ -266,22 +282,6 @@ private fun PhantomWordmark(
         )
     }
 
-    val sweepProgress = ((sheenCycle - 0.04f) / SHEEN_ACTIVE_WINDOW).coerceIn(-0.4f, 1.5f)
-    val bandHalfWidth = (textWidthPx * 0.22f).coerceAtLeast(36f)
-    val bandCenterX = -bandHalfWidth + (textWidthPx + bandHalfWidth * 2f) * sweepProgress
-
-    val sheenBrush = Brush.linearGradient(
-        colors = listOf(
-            Color.Transparent,
-            BrandTextSheenPeak.copy(alpha = 0.50f),
-            BrandTextSheenPeak,
-            BrandTextSheenPeak.copy(alpha = 0.50f),
-            Color.Transparent
-        ),
-        start = Offset(bandCenterX - bandHalfWidth, 0f),
-        end = Offset(bandCenterX + bandHalfWidth, textHeightPx)
-    )
-
     val fillBrush = remember(textHeightPx) {
         Brush.verticalGradient(
             colors = listOf(BrandTextFillTop, BrandTextFillMid, BrandTextFillBottom),
@@ -290,83 +290,43 @@ private fun PhantomWordmark(
         )
     }
 
-    val rimBrush = remember(textHeightPx) {
-        Brush.verticalGradient(
-            colors = listOf(BrandTextRimBright, BrandTextRimSoft, BrandTextRimBright.copy(alpha = 0.55f)),
-            startY = 0f,
-            endY = textHeightPx.coerceAtLeast(1f)
-        )
-    }
+    val sheenProgress = sheenProgressProvider()
+    val showSheen = sheenProgress in 0.02f..0.98f
 
     Box(
         modifier = modifier.onSizeChanged { size ->
-            if (size.width > 0) textWidthPx = size.width.toFloat()
-            if (size.height > 0) textHeightPx = size.height.toFloat()
+            if (size.height > 0 && size.height.toFloat() != textHeightPx) {
+                textHeightPx = size.height.toFloat()
+            }
         },
         contentAlignment = Alignment.CenterStart
     ) {
-        // Layer 1: Subtle warm crimson chromatic edge glow
+        // Primary liquid-chrome fill with a single lightweight edge halo
         Text(
             text = text,
             maxLines = 1,
             style = baseStyle.copy(
-                color = BrandTextGlowCrimson.copy(alpha = 0.16f),
-                shadow = Shadow(
-                    color = BrandTextGlowCrimson,
-                    offset = Offset(crimsonOffsetPx, crimsonOffsetPx),
-                    blurRadius = crimsonGlowBlurPx
-                )
-            ),
-            modifier = Modifier.clearAndSetSemantics {}
-        )
-
-        // Layer 2: Soft white luminous outer edge halo
-        Text(
-            text = text,
-            maxLines = 1,
-            style = baseStyle.copy(
-                color = BrandTextGlowInner,
+                brush = fillBrush,
                 shadow = Shadow(
                     color = BrandTextGlowOuter,
                     offset = Offset.Zero,
-                    blurRadius = outerGlowBlurPx
+                    blurRadius = glowBlurPx
                 )
-            ),
-            modifier = Modifier.clearAndSetSemantics {}
-        )
-
-        // Layer 3: Crisp luminous rim stroke peeking around letter edges
-        Text(
-            text = text,
-            maxLines = 1,
-            style = baseStyle.copy(
-                brush = rimBrush,
-                drawStyle = Stroke(
-                    width = rimStrokePx,
-                    join = StrokeJoin.Round
-                )
-            ),
-            modifier = Modifier.clearAndSetSemantics {}
-        )
-
-        // Layer 4: Liquid chrome metallic fill (primary accessible label)
-        Text(
-            text = text,
-            maxLines = 1,
-            style = baseStyle.copy(
-                brush = fillBrush
             )
         )
 
-        // Layer 5: Slow diagonal specular light sweep across the wordmark
-        Text(
-            text = text,
-            maxLines = 1,
-            style = baseStyle.copy(
-                brush = sheenBrush
-            ),
-            modifier = Modifier.clearAndSetSemantics {}
-        )
+        // Optional entry specular sweep, removed from the tree once idle
+        if (showSheen) {
+            val alpha = kotlin.math.sin(sheenProgress * Math.PI).toFloat().coerceIn(0f, 1f) * 0.5f
+            Text(
+                text = text,
+                maxLines = 1,
+                style = baseStyle.copy(
+                    color = BrandTextSheenPeak.copy(alpha = alpha)
+                ),
+                modifier = Modifier.clearAndSetSemantics {}
+            )
+        }
     }
 }
 

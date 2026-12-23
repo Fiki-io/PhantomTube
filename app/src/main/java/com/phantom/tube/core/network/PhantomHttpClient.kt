@@ -264,8 +264,13 @@ class HttpCall internal constructor(
                     val location = conn.getHeaderField("Location")
                     if (!location.isNullOrBlank()) {
                         val nextUrl = URL(targetUrl, location)
+                        val isAllowedScheme = nextUrl.protocol.equals("https", ignoreCase = true) ||
+                            nextUrl.protocol.equals("http", ignoreCase = true)
                         val schemeChanged = !nextUrl.protocol.equals(targetUrl.protocol, ignoreCase = true)
-                        if (!schemeChanged || client.followSslRedirects) {
+                        if (isAllowedScheme &&
+                            !PhantomHttpClient.isHttpsDowngrade(targetUrl.protocol, nextUrl.protocol) &&
+                            (!schemeChanged || client.followSslRedirects)
+                        ) {
                             conn.disconnect()
                             if (status in 301..303 && currentMethod == "POST") {
                                 currentMethod = "GET"
@@ -418,5 +423,12 @@ class PhantomHttpClient internal constructor(
             dispatcher = dispatcher,
             cache = cache
         )
+    }
+
+    companion object {
+        internal fun isHttpsDowngrade(fromProtocol: String, toProtocol: String): Boolean {
+            return fromProtocol.equals("https", ignoreCase = true) &&
+                toProtocol.equals("http", ignoreCase = true)
+        }
     }
 }

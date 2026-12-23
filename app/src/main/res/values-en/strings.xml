@@ -294,15 +294,6 @@
     <string name="update_dialog_later">Later</string>
     <string name="update_dialog_exit">Exit</string>
     <string name="update_dialog_update_now">Update Now</string>
-    <string name="update_dialog_downloading_title">Downloading Update...</string>
-    <string name="update_dialog_percent_done">%1$s%% completed</string>
-    <string name="update_dialog_prep_download">Preparing download...</string>
-    <string name="update_dialog_auto_install_note">The app will automatically prompt for installation once downloaded.</string>
-    <string name="update_dialog_perm_title">Install Permission Required</string>
-    <string name="update_dialog_perm_desc">To update Phantom automatically, please grant install unknown apps permission in your device settings.</string>
-    <string name="update_dialog_open_settings">Open Settings</string>
-    <string name="update_dialog_failed_title">Update Failed</string>
-    <string name="update_dialog_download_failed">Failed to download APK. Please check your internet connection.</string>
 
     <!-- Settings & Privacy & Feedback -->
     <string name="settings_privacy_policy_title">Privacy Policy</string>
@@ -425,7 +416,6 @@
     <string name="download_storage_permission_denied">Storage permission is required to save downloads on this Android version</string>
     <string name="action_open_settings">Open Settings</string>
     <string name="action_more_options">More options</string>
-    <string name="update_dialog_install_failed">Unable to open installer</string>
     <string name="channel_verified">Verified</string>
     <string name="channel_handle_label">Handle</string>
     <string name="channel_subscribers_label">Subscribers</string>

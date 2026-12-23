@@ -29,45 +29,47 @@ object FeedParser {
             val twoCol = contents?.optJSONObject("twoColumnSearchResultsRenderer")
             val primary = twoCol?.optJSONObject("primaryContents")
             val sectionList = primary?.optJSONObject("sectionListRenderer")
-            val sections = sectionList?.optJSONArray("contents") ?: JSONArray()
+            val sections = sectionList?.optJSONArray("contents")
 
-            for (i in 0 until sections.length()) {
-                val sec = sections.optJSONObject(i) ?: continue
+            if (sections != null) {
+                for (i in 0 until sections.length()) {
+                    val sec = sections.optJSONObject(i) ?: continue
 
-                // Check for continuation token in initial page
-                val continuationItem = sec.optJSONObject("continuationItemRenderer")
-                if (continuationItem != null) {
-                    val token = continuationItem
-                        .optJSONObject("continuationEndpoint")
-                        ?.optJSONObject("continuationCommand")
-                        ?.optString("token")
-                    if (!token.isNullOrBlank()) {
-                        continuationToken = token
-                    }
-                }
-
-                // Check videos, channels, and continuation in itemSectionRenderer
-                val itemSection = sec.optJSONObject("itemSectionRenderer")
-                if (itemSection != null) {
-                    val contentsArray = itemSection.optJSONArray("contents") ?: JSONArray()
-                    for (j in 0 until contentsArray.length()) {
-                        val rawItem = contentsArray.optJSONObject(j) ?: continue
-                        val cItem = rawItem.optJSONObject("continuationItemRenderer")
-                        if (cItem != null) {
-                            val token = cItem
-                                .optJSONObject("continuationEndpoint")
-                                ?.optJSONObject("continuationCommand")
-                                ?.optString("token")
-                            if (!token.isNullOrBlank()) {
-                                continuationToken = token
-                            }
-                            continue
+                    // Check for continuation token in initial page
+                    val continuationItem = sec.optJSONObject("continuationItemRenderer")
+                    if (continuationItem != null) {
+                        val token = continuationItem
+                            .optJSONObject("continuationEndpoint")
+                            ?.optJSONObject("continuationCommand")
+                            ?.optString("token")
+                        if (!token.isNullOrBlank()) {
+                            continuationToken = token
                         }
-                        val ch = parseChannelItem(rawItem)
-                        if (ch != null) {
-                            channels.add(ch)
-                        } else {
-                            parseVideoItem(rawItem)?.let { items.add(it) }
+                    }
+
+                    // Check videos, channels, and continuation in itemSectionRenderer
+                    val itemSection = sec.optJSONObject("itemSectionRenderer")
+                    val contentsArray = itemSection?.optJSONArray("contents")
+                    if (contentsArray != null) {
+                        for (j in 0 until contentsArray.length()) {
+                            val rawItem = contentsArray.optJSONObject(j) ?: continue
+                            val cItem = rawItem.optJSONObject("continuationItemRenderer")
+                            if (cItem != null) {
+                                val token = cItem
+                                    .optJSONObject("continuationEndpoint")
+                                    ?.optJSONObject("continuationCommand")
+                                    ?.optString("token")
+                                if (!token.isNullOrBlank()) {
+                                    continuationToken = token
+                                }
+                                continue
+                            }
+                            val ch = parseChannelItem(rawItem)
+                            if (ch != null) {
+                                channels.add(ch)
+                            } else {
+                                parseVideoItem(rawItem)?.let { items.add(it) }
+                            }
                         }
                     }
                 }
@@ -90,48 +92,50 @@ object FeedParser {
             }
 
             // 2. Continuation page format: onResponseReceivedCommands
-            val commands = root.optJSONArray("onResponseReceivedCommands") ?: JSONArray()
-            for (i in 0 until commands.length()) {
-                val cmd = commands.optJSONObject(i) ?: continue
-                val appendAction = cmd.optJSONObject("appendContinuationItemsAction")
-                    ?: cmd.optJSONObject("reloadContinuationItemsCommand") ?: continue
-                val continuationItems = appendAction.optJSONArray("continuationItems") ?: JSONArray()
+            val commands = root.optJSONArray("onResponseReceivedCommands")
+            if (commands != null) {
+                for (i in 0 until commands.length()) {
+                    val cmd = commands.optJSONObject(i) ?: continue
+                    val appendAction = cmd.optJSONObject("appendContinuationItemsAction")
+                        ?: cmd.optJSONObject("reloadContinuationItemsCommand") ?: continue
+                    val continuationItems = appendAction.optJSONArray("continuationItems") ?: continue
 
-                for (j in 0 until continuationItems.length()) {
-                    val cItem = continuationItems.optJSONObject(j) ?: continue
+                    for (j in 0 until continuationItems.length()) {
+                        val cItem = continuationItems.optJSONObject(j) ?: continue
 
-                    // Check for next continuation token
-                    val nextTokenItem = cItem.optJSONObject("continuationItemRenderer")
-                    if (nextTokenItem != null) {
-                        val token = nextTokenItem
-                            .optJSONObject("continuationEndpoint")
-                            ?.optJSONObject("continuationCommand")
-                            ?.optString("token")
-                        if (!token.isNullOrBlank()) {
-                            continuationToken = token
+                        // Check for next continuation token
+                        val nextTokenItem = cItem.optJSONObject("continuationItemRenderer")
+                        if (nextTokenItem != null) {
+                            val token = nextTokenItem
+                                .optJSONObject("continuationEndpoint")
+                                ?.optJSONObject("continuationCommand")
+                                ?.optString("token")
+                            if (!token.isNullOrBlank()) {
+                                continuationToken = token
+                            }
                         }
-                    }
 
-                    // Check videos and channels in itemSectionRenderer
-                    val itemSection = cItem.optJSONObject("itemSectionRenderer")
-                    if (itemSection != null) {
-                        val subContents = itemSection.optJSONArray("contents") ?: JSONArray()
-                        for (k in 0 until subContents.length()) {
-                            val subItem = subContents.optJSONObject(k) ?: continue
-                            val ch = parseChannelItem(subItem)
+                        // Check videos and channels in itemSectionRenderer
+                        val itemSection = cItem.optJSONObject("itemSectionRenderer")
+                        if (itemSection != null) {
+                            val subContents = itemSection.optJSONArray("contents") ?: continue
+                            for (k in 0 until subContents.length()) {
+                                val subItem = subContents.optJSONObject(k) ?: continue
+                                val ch = parseChannelItem(subItem)
+                                if (ch != null) {
+                                    channels.add(ch)
+                                } else {
+                                    parseVideoItem(subItem)?.let { items.add(it) }
+                                }
+                            }
+                        } else {
+                            // Direct video item or channel item or lockupViewModel
+                            val ch = parseChannelItem(cItem)
                             if (ch != null) {
                                 channels.add(ch)
                             } else {
-                                parseVideoItem(subItem)?.let { items.add(it) }
+                                parseVideoItem(cItem)?.let { items.add(it) }
                             }
-                        }
-                    } else {
-                        // Direct video item or channel item or lockupViewModel
-                        val ch = parseChannelItem(cItem)
-                        if (ch != null) {
-                            channels.add(ch)
-                        } else {
-                            parseVideoItem(cItem)?.let { items.add(it) }
                         }
                     }
                 }
@@ -148,11 +152,11 @@ object FeedParser {
     }
 
     fun parseChannelItem(json: JSONObject): SearchChannelItem? {
-        if (json.has("channelRenderer")) {
-            return parseChannelRenderer(json.optJSONObject("channelRenderer") ?: JSONObject())
+        json.optJSONObject("channelRenderer")?.let {
+            return parseChannelRenderer(it)
         }
-        if (json.has("officialCardViewModel")) {
-            return parseOfficialCardViewModel(json.optJSONObject("officialCardViewModel") ?: JSONObject())
+        json.optJSONObject("officialCardViewModel")?.let {
+            return parseOfficialCardViewModel(it)
         }
         if (json.has("header") && json.optJSONObject("header")?.has("pageHeaderViewModel") == true) {
             return parseOfficialCardViewModel(json)
@@ -216,14 +220,16 @@ object FeedParser {
 
         // Check verification badge
         var isVerified = false
-        val badges = cr.optJSONArray("ownerBadges") ?: JSONArray()
-        for (i in 0 until badges.length()) {
-            val badgeObj = badges.optJSONObject(i)?.optJSONObject("metadataBadgeRenderer")
-            val style = badgeObj?.optString("style", "") ?: ""
-            val iconType = badgeObj?.optJSONObject("icon")?.optString("iconType", "") ?: ""
-            if (style.contains("VERIFIED", ignoreCase = true) || iconType.contains("CHECK", ignoreCase = true)) {
-                isVerified = true
-                break
+        val badges = cr.optJSONArray("ownerBadges")
+        if (badges != null) {
+            for (i in 0 until badges.length()) {
+                val badgeObj = badges.optJSONObject(i)?.optJSONObject("metadataBadgeRenderer")
+                val style = badgeObj?.optString("style", "") ?: ""
+                val iconType = badgeObj?.optJSONObject("icon")?.optString("iconType", "") ?: ""
+                if (style.contains("VERIFIED", ignoreCase = true) || iconType.contains("CHECK", ignoreCase = true)) {
+                    isVerified = true
+                    break
+                }
             }
         }
 
@@ -268,19 +274,21 @@ object FeedParser {
 
         if (channelId.isBlank()) {
             val actionRows = header.optJSONObject("actions")?.optJSONObject("flexibleActionsViewModel")
-                ?.optJSONArray("actionsRows") ?: JSONArray()
-            for (i in 0 until actionRows.length()) {
-                val row = actionRows.optJSONObject(i)?.optJSONArray("actions") ?: JSONArray()
-                for (j in 0 until row.length()) {
-                    val bCmd = row.optJSONObject(j)?.optJSONObject("buttonViewModel")
-                        ?.optJSONObject("onTap")?.optJSONObject("innertubeCommand")
-                        ?.optJSONObject("browseEndpoint")?.optString("browseId", "") ?: ""
-                    if (bCmd.isNotBlank()) {
-                        channelId = bCmd
-                        break
+                ?.optJSONArray("actionsRows")
+            if (actionRows != null) {
+                for (i in 0 until actionRows.length()) {
+                    val row = actionRows.optJSONObject(i)?.optJSONArray("actions") ?: continue
+                    for (j in 0 until row.length()) {
+                        val bCmd = row.optJSONObject(j)?.optJSONObject("buttonViewModel")
+                            ?.optJSONObject("onTap")?.optJSONObject("innertubeCommand")
+                            ?.optJSONObject("browseEndpoint")?.optString("browseId", "") ?: ""
+                        if (bCmd.isNotBlank()) {
+                            channelId = bCmd
+                            break
+                        }
                     }
+                    if (channelId.isNotBlank()) break
                 }
-                if (channelId.isNotBlank()) break
             }
         }
 
@@ -291,17 +299,19 @@ object FeedParser {
         var subscriberCount = ""
         var videoCount = ""
         val metadataRows = header.optJSONObject("metadata")?.optJSONObject("contentMetadataViewModel")
-            ?.optJSONArray("metadataRows") ?: JSONArray()
-        for (i in 0 until metadataRows.length()) {
-            val rowParts = metadataRows.optJSONObject(i)?.optJSONArray("metadataParts") ?: JSONArray()
-            for (j in 0 until rowParts.length()) {
-                val txt = rowParts.optJSONObject(j)?.optJSONObject("text")?.optString("content", "") ?: ""
-                if (txt.startsWith("@")) {
-                    handle = txt
-                } else if (txt.contains("subscriber", ignoreCase = true) || txt.contains("langganan", ignoreCase = true) || txt.contains("sub", ignoreCase = true)) {
-                    subscriberCount = txt
-                } else if (txt.contains("video", ignoreCase = true) || txt.contains("vid", ignoreCase = true)) {
-                    videoCount = txt
+            ?.optJSONArray("metadataRows")
+        if (metadataRows != null) {
+            for (i in 0 until metadataRows.length()) {
+                val rowParts = metadataRows.optJSONObject(i)?.optJSONArray("metadataParts") ?: continue
+                for (j in 0 until rowParts.length()) {
+                    val txt = rowParts.optJSONObject(j)?.optJSONObject("text")?.optString("content", "") ?: ""
+                    if (txt.startsWith("@")) {
+                        handle = txt
+                    } else if (txt.contains("subscriber", ignoreCase = true) || txt.contains("langganan", ignoreCase = true) || txt.contains("sub", ignoreCase = true)) {
+                        subscriberCount = txt
+                    } else if (txt.contains("video", ignoreCase = true) || txt.contains("vid", ignoreCase = true)) {
+                        videoCount = txt
+                    }
                 }
             }
         }
@@ -502,37 +512,39 @@ object FeedParser {
             // channel and view count
             val metaRows = metadata?.optJSONObject("metadata")
                 ?.optJSONObject("contentMetadataViewModel")
-                ?.optJSONArray("metadataRows") ?: JSONArray()
+                ?.optJSONArray("metadataRows")
 
             var channel = ""
             var views = ""
             var published = ""
 
-            if (metaRows.length() == 1) {
-                val parts = metaRows.optJSONObject(0)?.optJSONArray("metadataParts")
-                if (parts != null) {
-                    if (parts.length() >= 2) {
-                        views = parts.optJSONObject(0)?.optJSONObject("text")?.optString("content") ?: ""
-                        published = parts.optJSONObject(1)?.optJSONObject("text")?.optString("content") ?: ""
-                    } else if (parts.length() == 1) {
-                        val txt = parts.optJSONObject(0)?.optJSONObject("text")?.optString("content") ?: ""
-                        if (txt.contains("ditonton", ignoreCase = true) || txt.contains("views", ignoreCase = true) || txt.any { it.isDigit() }) {
-                            views = txt
-                        } else {
-                            channel = txt
+            if (metaRows != null) {
+                if (metaRows.length() == 1) {
+                    val parts = metaRows.optJSONObject(0)?.optJSONArray("metadataParts")
+                    if (parts != null) {
+                        if (parts.length() >= 2) {
+                            views = parts.optJSONObject(0)?.optJSONObject("text")?.optString("content") ?: ""
+                            published = parts.optJSONObject(1)?.optJSONObject("text")?.optString("content") ?: ""
+                        } else if (parts.length() == 1) {
+                            val txt = parts.optJSONObject(0)?.optJSONObject("text")?.optString("content") ?: ""
+                            if (txt.contains("ditonton", ignoreCase = true) || txt.contains("views", ignoreCase = true) || txt.any { it.isDigit() }) {
+                                views = txt
+                            } else {
+                                channel = txt
+                            }
                         }
                     }
-                }
-            } else if (metaRows.length() >= 2) {
-                val row0 = metaRows.optJSONObject(0)?.optJSONArray("metadataParts")
-                channel = row0?.optJSONObject(0)?.optJSONObject("text")?.optString("content") ?: ""
-                val row1 = metaRows.optJSONObject(1)?.optJSONArray("metadataParts")
-                if (row1 != null) {
-                    if (row1.length() >= 2) {
-                        views = row1.optJSONObject(0)?.optJSONObject("text")?.optString("content") ?: ""
-                        published = row1.optJSONObject(1)?.optJSONObject("text")?.optString("content") ?: ""
-                    } else if (row1.length() == 1) {
-                        views = row1.optJSONObject(0)?.optJSONObject("text")?.optString("content") ?: ""
+                } else if (metaRows.length() >= 2) {
+                    val row0 = metaRows.optJSONObject(0)?.optJSONArray("metadataParts")
+                    channel = row0?.optJSONObject(0)?.optJSONObject("text")?.optString("content") ?: ""
+                    val row1 = metaRows.optJSONObject(1)?.optJSONArray("metadataParts")
+                    if (row1 != null) {
+                        if (row1.length() >= 2) {
+                            views = row1.optJSONObject(0)?.optJSONObject("text")?.optString("content") ?: ""
+                            published = row1.optJSONObject(1)?.optJSONObject("text")?.optString("content") ?: ""
+                        } else if (row1.length() == 1) {
+                            views = row1.optJSONObject(0)?.optJSONObject("text")?.optString("content") ?: ""
+                        }
                     }
                 }
             }
@@ -562,29 +574,31 @@ object FeedParser {
             var duration = ""
             val overlays = lvm.optJSONObject("contentImage")
                 ?.optJSONObject("thumbnailViewModel")
-                ?.optJSONArray("overlays") ?: JSONArray()
-            for (oi in 0 until overlays.length()) {
-                val ov = overlays.optJSONObject(oi) ?: continue
-                val bottomOv = ov.optJSONObject("thumbnailBottomOverlayViewModel")
-                if (bottomOv != null) {
-                    val badges = bottomOv.optJSONArray("badges") ?: JSONArray()
-                    for (bi in 0 until badges.length()) {
-                        val badge = badges.optJSONObject(bi)?.optJSONObject("thumbnailBadgeViewModel")
-                        val text = badge?.optString("text") ?: ""
-                        if (text.isNotBlank()) {
-                            duration = text
-                            break
+                ?.optJSONArray("overlays")
+            if (overlays != null) {
+                for (oi in 0 until overlays.length()) {
+                    val ov = overlays.optJSONObject(oi) ?: continue
+                    val bottomOv = ov.optJSONObject("thumbnailBottomOverlayViewModel")
+                    val badges = bottomOv?.optJSONArray("badges")
+                    if (badges != null) {
+                        for (bi in 0 until badges.length()) {
+                            val badge = badges.optJSONObject(bi)?.optJSONObject("thumbnailBadgeViewModel")
+                            val text = badge?.optString("text") ?: ""
+                            if (text.isNotBlank()) {
+                                duration = text
+                                break
+                            }
                         }
                     }
-                }
-                if (duration.isBlank()) {
-                    val timeStatus = ov.optJSONObject("thumbnailOverlayTimeStatusRenderer")
-                    val text = timeStatus?.optJSONObject("text")?.optString("simpleText") ?: ""
-                    if (text.isNotBlank()) {
-                        duration = text
+                    if (duration.isBlank()) {
+                        val timeStatus = ov.optJSONObject("thumbnailOverlayTimeStatusRenderer")
+                        val text = timeStatus?.optJSONObject("text")?.optString("simpleText") ?: ""
+                        if (text.isNotBlank()) {
+                            duration = text
+                        }
                     }
+                    if (duration.isNotBlank()) break
                 }
-                if (duration.isNotBlank()) break
             }
             if (isPlaylist && duration.isBlank()) {
                 duration = "Playlist"
@@ -592,24 +606,26 @@ object FeedParser {
 
             // Extract channelId from lvm: direct inspection from metadataRows commandRuns, then regex fallback
             var channelId = ""
-            for (ri in 0 until metaRows.length()) {
-                val parts = metaRows.optJSONObject(ri)?.optJSONArray("metadataParts") ?: continue
-                for (pi in 0 until parts.length()) {
-                    val textObj = parts.optJSONObject(pi)?.optJSONObject("text") ?: continue
-                    val cmdRuns = textObj.optJSONArray("commandRuns") ?: continue
-                    for (ci in 0 until cmdRuns.length()) {
-                        val bId = cmdRuns.optJSONObject(ci)?.optJSONObject("onTap")
-                            ?.optJSONObject("innertubeCommand")
-                            ?.optJSONObject("browseEndpoint")
-                            ?.optString("browseId", "") ?: ""
-                        if (bId.startsWith("UC")) {
-                            channelId = bId
-                            break
+            if (metaRows != null) {
+                for (ri in 0 until metaRows.length()) {
+                    val parts = metaRows.optJSONObject(ri)?.optJSONArray("metadataParts") ?: continue
+                    for (pi in 0 until parts.length()) {
+                        val textObj = parts.optJSONObject(pi)?.optJSONObject("text") ?: continue
+                        val cmdRuns = textObj.optJSONArray("commandRuns") ?: continue
+                        for (ci in 0 until cmdRuns.length()) {
+                            val bId = cmdRuns.optJSONObject(ci)?.optJSONObject("onTap")
+                                ?.optJSONObject("innertubeCommand")
+                                ?.optJSONObject("browseEndpoint")
+                                ?.optString("browseId", "") ?: ""
+                            if (bId.startsWith("UC")) {
+                                channelId = bId
+                                break
+                            }
                         }
+                        if (channelId.isNotBlank()) break
                     }
                     if (channelId.isNotBlank()) break
                 }
-                if (channelId.isNotBlank()) break
             }
             if (channelId.isBlank()) {
                 val bIdMatch = BROWSE_UC_ID_REGEX.find(lvm.toString())

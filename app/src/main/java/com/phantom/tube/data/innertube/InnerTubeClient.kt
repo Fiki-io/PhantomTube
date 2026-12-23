@@ -81,8 +81,12 @@ class InnerTubeClient(
                     }
                 }
             }
+            val endpoint = PhantomConfig.getSearchEndpoint()
+            if (endpoint.isBlank()) {
+                return@withContext FeedResult(errorMessage = "Update required")
+            }
             val request = HttpRequest.Builder()
-                .url(PhantomConfig.getSearchEndpoint())
+                .url(endpoint)
                 .header("Content-Type", "application/json")
                 .header("User-Agent", userAgent)
                 .post(bodyJson.toString().toRequestBody(jsonMediaType))
@@ -129,8 +133,10 @@ class InnerTubeClient(
                 put("videoId", videoId)
                 put("playlistId", targetPlaylistId)
             }
+            val endpoint = PhantomConfig.getNextEndpoint()
+            if (endpoint.isBlank()) return@withContext null
             val request = HttpRequest.Builder()
-                .url(PhantomConfig.getNextEndpoint())
+                .url(endpoint)
                 .header("Content-Type", "application/json")
                 .header("User-Agent", userAgent)
                 .post(bodyJson.toString().toRequestBody(jsonMediaType))
@@ -158,8 +164,12 @@ class InnerTubeClient(
                 put("context", createClientContext())
                 put("continuation", continuation)
             }
+            val endpoint = PhantomConfig.getNextEndpoint()
+            if (endpoint.isBlank()) {
+                return@withContext FeedResult(errorMessage = "Update required")
+            }
             val request = HttpRequest.Builder()
-                .url(PhantomConfig.getNextEndpoint())
+                .url(endpoint)
                 .header("Content-Type", "application/json")
                 .header("User-Agent", userAgent)
                 .post(bodyJson.toString().toRequestBody(jsonMediaType))
@@ -188,8 +198,10 @@ class InnerTubeClient(
                 put("context", createClientContext())
                 put("continuation", continuationToken)
             }
+            val endpoint = PhantomConfig.getNextEndpoint()
+            if (endpoint.isBlank()) return@withContext CommentsResult()
             val request = HttpRequest.Builder()
-                .url(PhantomConfig.getNextEndpoint())
+                .url(endpoint)
                 .header("Content-Type", "application/json")
                 .header("User-Agent", userAgent)
                 .post(bodyJson.toString().toRequestBody(jsonMediaType))
@@ -224,8 +236,10 @@ class InnerTubeClient(
                 put("context", createClientContext())
                 put("browseId", targetChannelId)
             }
+            val endpoint = PhantomConfig.getBrowseEndpoint()
+            if (endpoint.isBlank()) return@withContext null
             val request = HttpRequest.Builder()
-                .url(PhantomConfig.getBrowseEndpoint())
+                .url(endpoint)
                 .header("Content-Type", "application/json")
                 .header("User-Agent", userAgent)
                 .post(bodyJson.toString().toRequestBody(jsonMediaType))
@@ -294,8 +308,10 @@ class InnerTubeClient(
                 }
             }
 
+            val endpoint = PhantomConfig.getBrowseEndpoint()
+            if (endpoint.isBlank()) return@withContext null
             val request = HttpRequest.Builder()
-                .url(PhantomConfig.getBrowseEndpoint())
+                .url(endpoint)
                 .header("Content-Type", "application/json")
                 .header("User-Agent", userAgent)
                 .post(bodyJson.toString().toRequestBody(jsonMediaType))
@@ -323,8 +339,12 @@ class InnerTubeClient(
                 put("continuation", continuation)
             }
 
+            val endpoint = PhantomConfig.getBrowseEndpoint()
+            if (endpoint.isBlank()) {
+                return@withContext FeedResult(errorMessage = "Update required")
+            }
             val request = HttpRequest.Builder()
-                .url(PhantomConfig.getBrowseEndpoint())
+                .url(endpoint)
                 .header("Content-Type", "application/json")
                 .header("User-Agent", userAgent)
                 .post(bodyJson.toString().toRequestBody(jsonMediaType))
@@ -374,6 +394,7 @@ class InnerTubeClient(
             }
             val encoded = java.net.URLEncoder.encode(trimmed, "UTF-8")
             val endpoints = PhantomConfig.getSuggestEndpoints(encoded, hl, gl)
+            if (endpoints.isEmpty()) return@withContext emptyList()
 
             for (url in endpoints) {
                 try {

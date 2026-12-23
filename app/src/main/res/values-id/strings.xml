@@ -294,15 +294,6 @@
     <string name="update_dialog_later">Nanti</string>
     <string name="update_dialog_exit">Keluar</string>
     <string name="update_dialog_update_now">Perbarui Sekarang</string>
-    <string name="update_dialog_downloading_title">Mengunduh Pembaruan...</string>
-    <string name="update_dialog_percent_done">%1$s%% selesai</string>
-    <string name="update_dialog_prep_download">Menyiapkan unduhan...</string>
-    <string name="update_dialog_auto_install_note">Aplikasi akan otomatis menginstal setelah unduhan selesai.</string>
-    <string name="update_dialog_perm_title">Izin Instalasi Diperlukan</string>
-    <string name="update_dialog_perm_desc">Untuk memperbarui Phantom secara otomatis, izinkan instalasi aplikasi dari sumber ini pada pengaturan perangkat Anda.</string>
-    <string name="update_dialog_open_settings">Buka Pengaturan</string>
-    <string name="update_dialog_failed_title">Pembaruan Gagal</string>
-    <string name="update_dialog_download_failed">Gagal mengunduh file APK. Pastikan koneksi internet stabil.</string>
 
     <!-- Settings & Privacy & Feedback -->
     <string name="settings_privacy_policy_title">Kebijakan Privasi</string>
@@ -425,7 +416,6 @@
     <string name="download_storage_permission_denied">Izin penyimpanan diperlukan untuk menyimpan file di versi Android ini</string>
     <string name="action_open_settings">Buka Pengaturan</string>
     <string name="action_more_options">Opsi lainnya</string>
-    <string name="update_dialog_install_failed">Tidak dapat membuka pemasang APK</string>
     <string name="channel_verified">Terverifikasi</string>
     <string name="channel_handle_label">Handle</string>
     <string name="channel_subscribers_label">Subscriber</string>

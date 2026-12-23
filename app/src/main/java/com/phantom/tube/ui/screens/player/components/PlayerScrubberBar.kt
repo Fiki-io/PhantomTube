@@ -1,28 +1,29 @@
 package com.phantom.tube.ui.screens.player.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import com.phantom.tube.ui.components.PhantomIcons
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phantom.tube.R
 import com.phantom.tube.ui.components.PhantomIconButton
+import com.phantom.tube.ui.components.PhantomIcons
 import com.phantom.tube.ui.components.PhantomScrubber
 import java.util.Locale
 
@@ -62,7 +63,8 @@ fun PlayerScrubberControls(
     onToggleFullscreen: () -> Unit,
     onSeek: (Float) -> Unit,
     onScrubbing: (Boolean, Float, Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    trailingControls: @Composable RowScope.() -> Unit = {}
 ) {
     val currentSec = currentTimeSecProvider()
     val durSec = durationSecProvider()
@@ -70,56 +72,86 @@ fun PlayerScrubberControls(
     val progFrac = if (durSec > 0f) (currentSec / durSec).coerceIn(0f, 1f) else 0f
     val formattedCurrent = remember(currentSec.toLong()) { formatPlayerSeconds(currentSec.toLong()) }
     val formattedDuration = remember(durSec.toLong()) { formatPlayerSeconds(durSec.toLong()) }
+    val textShadow = remember {
+        Shadow(
+            color = Color.Black.copy(alpha = 0.65f),
+            offset = Offset(0f, 1f),
+            blurRadius = 4f
+        )
+    }
 
-    Column(
+    Box(
         modifier = modifier.padding(
-            start = if (isFullscreen) 20.dp else 0.dp,
-            end = if (isFullscreen) 20.dp else 0.dp,
-            bottom = if (isFullscreen) 10.dp else 0.dp
+            start = if (isFullscreen) 20.dp else 10.dp,
+            end = if (isFullscreen) 20.dp else 10.dp,
+            bottom = if (isFullscreen) 8.dp else 0.dp
         )
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = if (isFullscreen) 4.dp else 12.dp, end = if (isFullscreen) 4.dp else 12.dp, bottom = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0x99000000))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
-            ) {
-                Text(
-                    text = "$formattedCurrent / $formattedDuration",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-
-            PhantomIconButton(
-                icon = if (isFullscreen) PhantomIcons.FullscreenExit else PhantomIcons.Fullscreen,
-                contentDescription = stringResource(
-                    if (isFullscreen) R.string.player_exit_fullscreen else R.string.player_fullscreen
-                ),
-                size = 48.dp,
-                iconSize = 20.dp,
-                onClick = onToggleFullscreen
-            )
-        }
-
         PhantomScrubber(
             progress = progFrac,
             bufferedFraction = bufFrac,
             showThumb = true,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(22.dp),
+                .height(if (isFullscreen) 28.dp else 24.dp)
+                .align(Alignment.BottomCenter),
             onSeek = onSeek,
             onScrubbing = onScrubbing
         )
+
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(
+                    start = if (isFullscreen) 4.dp else 2.dp,
+                    bottom = if (isFullscreen) 26.dp else 22.dp
+                ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = formattedCurrent,
+                style = TextStyle(
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum",
+                    shadow = textShadow
+                )
+            )
+            Text(
+                text = " / $formattedDuration",
+                style = TextStyle(
+                    color = Color.White.copy(alpha = 0.65f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Normal,
+                    fontFeatureSettings = "tnum",
+                    shadow = textShadow
+                )
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(
+                    end = if (isFullscreen) 4.dp else 0.dp,
+                    bottom = if (isFullscreen) 14.dp else 6.dp
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            trailingControls()
+            PhantomIconButton(
+                icon = if (isFullscreen) PhantomIcons.FullscreenExit else PhantomIcons.Fullscreen,
+                contentDescription = stringResource(
+                    if (isFullscreen) R.string.player_exit_fullscreen else R.string.player_fullscreen
+                ),
+                size = 48.dp,
+                iconSize = if (isFullscreen) 22.dp else 20.dp,
+                modifier = Modifier.testTag("player_fullscreen_btn"),
+                onClick = onToggleFullscreen
+            )
+        }
     }
 }
 

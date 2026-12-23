@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <external-cache-path name="external_cache" path="." />
-    <cache-path name="internal_cache" path="." />
-    <external-files-path name="external_files" path="." />
-    <external-path name="external" path="." />
-    <files-path name="internal_files" path="." />
+    <external-path name="phantom_music" path="Music/Phantom/" />
+    <external-path name="phantom_downloads" path="Download/Phantom/" />
 </paths>

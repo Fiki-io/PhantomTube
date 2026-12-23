@@ -584,51 +584,30 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // 5. IN-APP AUTO UPDATE DIALOG
+                    // 5. UPDATE DIALOG (opens GitHub Release page in browser)
                     if (updateDialogState != null) {
                         UpdateDialog(
                             state = updateDialogState!!,
                             onDismiss = {
                                 val isForce = (updateDialogState as? UpdateDialogState.Available)?.info?.isForceUpdate == true ||
-                                              (updateDialogState as? UpdateDialogState.Downloading)?.info?.isForceUpdate == true ||
                                               com.phantom.tube.core.config.PhantomConfig.isLocked()
                                 if (!isForce) {
                                     updateDialogState = null
                                 }
                             },
-                            onStartDownload = { info ->
-                                scope.launch {
-                                    updateDialogState = UpdateDialogState.Downloading(info, 0f)
-                                    val file = updateManager.downloadApk(
-                                        downloadUrl = info.downloadUrl,
-                                        expectedSha256 = info.sha256
-                                    ) { progress ->
-                                        updateDialogState = UpdateDialogState.Downloading(info, progress)
-                                    }
-                                    if (file != null && file.exists()) {
-                                        if (!updateManager.canInstallApks()) {
-                                            updateDialogState = UpdateDialogState.PermissionRequired(
-                                                onOpenSettings = {
-                                                    updateManager.openInstallPermissionSettings()
-                                                }
-                                            )
-                                        } else {
-                                            updateDialogState = null
-                                            if (!updateManager.promptInstall(file)) {
-                                                Toast.makeText(
-                                                    this@MainActivity,
-                                                    localizedContext.getString(R.string.update_dialog_install_failed),
-                                                    Toast.LENGTH_LONG
-                                                ).show()
-                                            }
-                                        }
-                                    } else {
-                                        updateDialogState = UpdateDialogState.Error(
-                                            message = localizedContext.getString(R.string.update_dialog_download_failed),
-                                            onRetry = {
-                                                updateDialogState = UpdateDialogState.Available(info)
-                                            }
-                                        )
+                            onOpenRelease = { info ->
+                                val opened = updateManager.openReleasePage(info.downloadUrl)
+                                if (!opened) {
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        localizedContext.getString(R.string.settings_browser_error),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                } else {
+                                    val isForce = info.isForceUpdate ||
+                                        com.phantom.tube.core.config.PhantomConfig.isLocked()
+                                    if (!isForce) {
+                                        updateDialogState = null
                                     }
                                 }
                             }

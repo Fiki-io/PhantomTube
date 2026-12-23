@@ -61,6 +61,7 @@ import com.phantom.tube.core.theme.YouTubeRed
 import com.phantom.tube.core.theme.YouTubeSurface
 import com.phantom.tube.data.model.VideoItem
 import com.phantom.tube.data.repository.PhantomRepository
+import com.phantom.tube.ui.components.HomeCategory
 import com.phantom.tube.ui.components.PhantomErrorStateView
 import com.phantom.tube.ui.components.PhantomMotion
 import com.phantom.tube.ui.components.PhantomTopBar
@@ -72,6 +73,70 @@ import kotlinx.coroutines.launch
 
 private enum class HomeFeedUiState { LOADING, ERROR, CONTENT }
 
+internal fun buildHomeCategoryQuery(
+    category: HomeCategory,
+    country: String,
+    lang: String
+): String {
+    val suffix = when (country) {
+        "GLOBAL" -> "global"
+        "US" -> "usa"
+        "JP" -> "japan"
+        "KR" -> "korea"
+        "GB" -> "uk"
+        "ID" -> "indonesia"
+        "ES" -> "spain"
+        "RU" -> "russia"
+        else -> country.lowercase()
+    }
+    return when (category) {
+        HomeCategory.ALL -> if (country == "GLOBAL") "trending" else "trending $suffix"
+        HomeCategory.TRENDING -> when (lang) {
+            "ja" -> "急上昇 $suffix"
+            "es" -> "tendencias $suffix"
+            "ru" -> "в тренде $suffix"
+            "id" -> "trending viral $suffix"
+            else -> "trending $suffix"
+        }
+        HomeCategory.MUSIC -> when (lang) {
+            "ja" -> "音楽 $suffix"
+            "es" -> "música $suffix"
+            "ru" -> "музыка $suffix"
+            "id" -> "lagu hits $suffix"
+            else -> "music $suffix"
+        }
+        HomeCategory.GAMING -> when (lang) {
+            "ja" -> "ゲーム $suffix"
+            "es" -> "videojuegos $suffix"
+            "ru" -> "игры $suffix"
+            "id" -> "gaming $suffix"
+            else -> "gaming $suffix"
+        }
+        HomeCategory.NEWS -> when (lang) {
+            "ja" -> "ニュース $suffix"
+            "es" -> "noticias $suffix"
+            "ru" -> "новости $suffix"
+            "id" -> "berita terkini $suffix"
+            else -> "news $suffix"
+        }
+        HomeCategory.PODCAST -> "podcast $suffix"
+        HomeCategory.TECH -> when (lang) {
+            "ja" -> "テクノロジー $suffix"
+            "es" -> "tecnología $suffix"
+            "ru" -> "технологии $suffix"
+            "id" -> "teknologi gadget $suffix"
+            else -> "technology $suffix"
+        }
+        HomeCategory.ANIMATION -> when (lang) {
+            "ja" -> "アニメ"
+            "es" -> "animación"
+            "ru" -> "аниме"
+            "id" -> "animasi"
+            else -> "animation"
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
@@ -82,8 +147,8 @@ fun HomeScreen(
     onSettingsClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val categories = listOf("Semua", "Trending", "Musik", "Gaming", "Berita", "Podcast", "Teknologi", "Animasi")
-    var selectedCategory by remember { mutableStateOf("Semua") }
+    val categories = remember { HomeCategory.entries }
+    var selectedCategory by remember { mutableStateOf(HomeCategory.ALL) }
     var videos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
     var continuationToken by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(true) }
@@ -144,69 +209,7 @@ fun HomeScreen(
     val contentCountry by (repository.preferences?.contentCountry ?: kotlinx.coroutines.flow.MutableStateFlow(defaultCountry)).collectAsState()
     val appLanguage by (repository.preferences?.appLanguage ?: kotlinx.coroutines.flow.MutableStateFlow(defaultLanguage)).collectAsState()
 
-    fun categoryToQuery(category: String, country: String): String {
-        val suffix = when (country) {
-            "GLOBAL" -> "global"
-            "US" -> "usa"
-            "JP" -> "japan"
-            "KR" -> "korea"
-            "GB" -> "uk"
-            "ID" -> "indonesia"
-            "ES" -> "spain"
-            "RU" -> "russia"
-            else -> country.lowercase()
-        }
-        val lang = appLanguage
-        return when (category) {
-            "Semua" -> if (country == "GLOBAL") "trending" else "trending $suffix"
-            "Trending" -> when (lang) {
-                "ja" -> "急上昇 $suffix"
-                "es" -> "tendencias $suffix"
-                "ru" -> "в тренде $suffix"
-                "id" -> "trending viral $suffix"
-                else -> "trending $suffix"
-            }
-            "Musik" -> when (lang) {
-                "ja" -> "音楽 $suffix"
-                "es" -> "música $suffix"
-                "ru" -> "музыка $suffix"
-                "id" -> "lagu hits $suffix"
-                else -> "music $suffix"
-            }
-            "Gaming" -> when (lang) {
-                "ja" -> "ゲーム $suffix"
-                "es" -> "videojuegos $suffix"
-                "ru" -> "игры $suffix"
-                "id" -> "gaming $suffix"
-                else -> "gaming $suffix"
-            }
-            "Berita" -> when (lang) {
-                "ja" -> "ニュース $suffix"
-                "es" -> "noticias $suffix"
-                "ru" -> "новости $suffix"
-                "id" -> "berita terkini $suffix"
-                else -> "news $suffix"
-            }
-            "Podcast" -> "podcast $suffix"
-            "Teknologi" -> when (lang) {
-                "ja" -> "テクノロジー $suffix"
-                "es" -> "tecnología $suffix"
-                "ru" -> "технологии $suffix"
-                "id" -> "teknologi gadget $suffix"
-                else -> "technology $suffix"
-            }
-            "Animasi" -> when (lang) {
-                "ja" -> "アニメ"
-                "es" -> "animación"
-                "ru" -> "аниме"
-                "id" -> "animasi"
-                else -> "animation"
-            }
-            else -> "$category $suffix"
-        }
-    }
-
-    fun loadFeed(category: String, isRefresh: Boolean = false) {
+    fun loadFeed(category: HomeCategory, isRefresh: Boolean = false) {
         feedJob?.cancel()
         loadMoreJob?.cancel()
         isLoadingMore = false
@@ -232,7 +235,7 @@ fun HomeScreen(
             hasError = false
             errorDetail = null
             try {
-                val result = if (category == "Semua") {
+                val result = if (category == HomeCategory.ALL) {
                     repository.getHomeRecommendations(
                         historyIndex = 0,
                         refreshNonce = activeNonce,
@@ -240,13 +243,13 @@ fun HomeScreen(
                     )
                 } else {
                     repository.getFeedPage(
-                        query = categoryToQuery(category, contentCountry),
+                        query = buildHomeCategoryQuery(category, contentCountry, appLanguage),
                         refreshNonce = activeNonce,
                         excludeLeadIds = prevLeadIds
                     )
                 }
                 videos = result.videos
-                continuationToken = if (category == "Semua") {
+                continuationToken = if (category == HomeCategory.ALL) {
                     result.continuationToken ?: if (result.videos.isNotEmpty()) "feed_start" else null
                 } else {
                     result.continuationToken
@@ -278,7 +281,7 @@ fun HomeScreen(
         loadMoreJob = scope.launch {
             isLoadingMore = true
             try {
-                val result = if (selectedCategory == "Semua") {
+                val result = if (selectedCategory == HomeCategory.ALL) {
                     if (token.startsWith("history_") || token.startsWith("smart_")) {
                         val nextIdx = token.substringAfter("_").toIntOrNull() ?: 1
                         repository.getHomeRecommendations(
@@ -287,7 +290,7 @@ fun HomeScreen(
                         )
                     } else if (token == "feed_start") {
                         repository.getFeedPage(
-                            query = categoryToQuery("Semua", contentCountry),
+                            query = buildHomeCategoryQuery(HomeCategory.ALL, contentCountry, appLanguage),
                             refreshNonce = activeNonce
                         )
                     } else {

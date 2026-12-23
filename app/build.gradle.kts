@@ -22,14 +22,11 @@ android {
     }
 
     signingConfigs {
-        getByName("debug") {
-            val debugFile = file("debug.keystore")
-            if (debugFile.exists()) {
-                storeFile = debugFile
-                storePassword = "android"
-                keyAlias = "androiddebugkey"
-                keyPassword = "android"
-            }
+        create("debugConfig") {
+            storeFile = file("${rootDir}/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
         }
         create("release") {
             storeFile = file("release.jks")
@@ -41,7 +38,7 @@ android {
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("debugConfig")
         }
         release {
             signingConfig = signingConfigs.getByName("release")

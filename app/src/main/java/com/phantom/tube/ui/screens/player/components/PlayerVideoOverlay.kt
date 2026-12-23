@@ -7,9 +7,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.rememberScrollState
 import java.util.Locale
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -48,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -59,9 +58,6 @@ import com.phantom.tube.core.theme.MenuBorderSubtle
 import com.phantom.tube.core.theme.MenuSurfaceDark
 import com.phantom.tube.core.theme.PlayerErrorSurface
 import com.phantom.tube.core.theme.PlayerOverlayControlActiveBg
-import com.phantom.tube.core.theme.PlayerOverlayControlBg
-import com.phantom.tube.core.theme.PlayerOverlayControlBorder
-import com.phantom.tube.core.theme.PlayerOverlayZoomActiveBg
 import com.phantom.tube.core.theme.PlayerSeekRippleScrim
 import com.phantom.tube.core.theme.TextMuted
 import com.phantom.tube.core.theme.TextPrimary
@@ -88,7 +84,7 @@ fun BoxScope.AudioOnlyViewportOverlay(
     val haptic = LocalHapticFeedback.current
 
     val pillBottomPadding by animateDpAsState(
-        targetValue = if (isControlsVisible) 48.dp else 18.dp,
+        targetValue = if (isControlsVisible) 54.dp else 18.dp,
         animationSpec = IosSpringSpecs.TopBarDp,
         label = "audio_only_pill_bottom"
     )
@@ -240,8 +236,7 @@ fun BoxScope.DoubleTapSeekFeedbackOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(rewindShape)
-                .background(PlayerSeekRippleScrim)
-                .border(1.dp, PlayerOverlayControlBorder, rewindShape),
+                .background(PlayerSeekRippleScrim),
             contentAlignment = Alignment.Center
         ) {
             Column(
@@ -284,8 +279,7 @@ fun BoxScope.DoubleTapSeekFeedbackOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(forwardShape)
-                .background(PlayerSeekRippleScrim)
-                .border(1.dp, PlayerOverlayControlBorder, forwardShape),
+                .background(PlayerSeekRippleScrim),
             contentAlignment = Alignment.Center
         ) {
             Column(
@@ -366,7 +360,7 @@ fun BoxScope.PlayerToastNoticeOverlay(
     isFullscreen: Boolean
 ) {
     val toastTopPadding by animateDpAsState(
-        targetValue = if (isFullscreen) 60.dp else 44.dp,
+        targetValue = if (isFullscreen) 68.dp else 56.dp,
         animationSpec = IosSpringSpecs.TopBarDp,
         label = "player_toast_top"
     )
@@ -404,6 +398,8 @@ fun BoxScope.PlayerControlsOverlay(
     hasCaptions: Boolean,
     isQualityMenuExpanded: Boolean,
     isZoomToFill: Boolean,
+    videoTitle: String = "",
+    channelTitle: String = "",
     doubleTapSeekSeconds: Int = 10,
     canSkipPrevious: Boolean = true,
     currentTimeSecProvider: () -> Float,
@@ -427,12 +423,13 @@ fun BoxScope.PlayerControlsOverlay(
     onScrubbing: (Boolean, Float, Float) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-
     val centerControlsScale by animateFloatAsState(
         targetValue = if (isControlsVisible) 1.0f else 0.90f,
         animationSpec = IosSpringSpecs.Gentle,
         label = "centerControlsScale"
     )
+    val menuShape = remember { RoundedCornerShape(14.dp) }
+    val chipShape = remember { RoundedCornerShape(14.dp) }
 
     AnimatedVisibility(
         visible = isControlsVisible,
@@ -445,303 +442,132 @@ fun BoxScope.PlayerControlsOverlay(
                 .matchParentSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(
-                            Color.Black.copy(alpha = 0.65f),
-                            Color.Black.copy(alpha = 0.25f),
-                            Color.Black.copy(alpha = 0.85f)
-                        )
+                        0.0f to Color.Black.copy(alpha = 0.62f),
+                        0.28f to Color.Black.copy(alpha = 0.14f),
+                        0.50f to Color.Black.copy(alpha = 0.06f),
+                        0.72f to Color.Black.copy(alpha = 0.20f),
+                        1.0f to Color.Black.copy(alpha = 0.84f)
                     )
                 )
         ) {
-            // Top Bar Controls
-            val controlBtnSize = if (isFullscreen) 36.dp else 32.dp
-            val controlIconSize = if (isFullscreen) 19.dp else 17.dp
-            val controlShape = remember { RoundedCornerShape(10.dp) }
-            val menuShape = remember { RoundedCornerShape(14.dp) }
+            // Top Bar: clean borderless icons + title in fullscreen
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
                     .padding(
-                        start = if (isFullscreen) 24.dp else 10.dp,
-                        end = if (isFullscreen) 24.dp else 10.dp,
-                        top = if (isFullscreen) 16.dp else 8.dp
+                        start = if (isFullscreen) 16.dp else 4.dp,
+                        end = if (isFullscreen) 16.dp else 4.dp,
+                        top = if (isFullscreen) 10.dp else 2.dp
                     ),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PhantomIconButton(
-                    icon = Icons.Default.KeyboardArrowDown,
-                    contentDescription = stringResource(R.string.player_minimize),
-                    size = if (isFullscreen) 38.dp else 34.dp,
-                    iconSize = if (isFullscreen) 24.dp else 22.dp,
-                    onClick = onMinimizeOrExitFullscreen
-                )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    PlayerTopActionIcon(
+                        icon = Icons.Default.KeyboardArrowDown,
+                        contentDescription = stringResource(R.string.player_minimize),
+                        iconSize = 26.dp,
+                        testTag = "player_minimize_btn",
+                        onClick = onMinimizeOrExitFullscreen
+                    )
+
+                    if (isFullscreen && videoTitle.isNotBlank()) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        ) {
+                            Text(
+                                text = videoTitle,
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                            if (channelTitle.isNotBlank()) {
+                                Text(
+                                    text = channelTitle,
+                                    color = Color.White.copy(alpha = 0.68f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
 
                 Row(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .padding(start = 6.dp)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(if (isFullscreen) 8.dp else 5.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
-                    // Closed Captions Toggle
                     val ccActive = isCaptionsEnabled && hasCaptions
-                    val ccBg by animateColorAsState(
-                        targetValue = if (ccActive) PlayerOverlayControlActiveBg else PlayerOverlayControlBg,
-                        animationSpec = IosSpringSpecs.ColorFade,
-                        label = "cc_bg"
-                    )
-                    val ccBorder by animateColorAsState(
-                        targetValue = if (ccActive) YouTubeRed else PlayerOverlayControlBorder,
-                        animationSpec = IosSpringSpecs.ColorFade,
-                        label = "cc_border"
-                    )
                     val ccTint by animateColorAsState(
                         targetValue = when {
                             ccActive -> YouTubeRed
-                            !hasCaptions -> Color.White.copy(alpha = 0.35f)
-                            else -> Color.White.copy(alpha = 0.80f)
+                            !hasCaptions -> Color.White.copy(alpha = 0.36f)
+                            else -> Color.White.copy(alpha = 0.90f)
                         },
                         animationSpec = IosSpringSpecs.ColorFade,
                         label = "cc_tint"
                     )
-                    Box(
-                        modifier = Modifier
-                            .size(controlBtnSize)
-                            .clip(controlShape)
-                            .background(ccBg)
-                            .border(
-                                width = if (ccActive) 1.2.dp else 0.75.dp,
-                                color = ccBorder,
-                                shape = controlShape
-                            )
-                            .iosBounceClick(scaleDown = 0.90f, onClick = onToggleCaptions),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = PhantomIcons.ClosedCaption,
-                            contentDescription = stringResource(if (isCaptionsEnabled) R.string.player_captions_turn_off else R.string.player_captions_turn_on),
-                            tint = ccTint,
-                            modifier = Modifier.size(controlIconSize)
-                        )
-                    }
-
-                    // Quality Dropdown Button
-                    Box {
-                        val currentQualityBadge = remember(playerState.currentQuality) {
-                            getShortQualityBadge(playerState.currentQuality)
-                        }
-                        val isHighQuality = playerState.currentQuality in listOf("highres", "hd2160", "hd1440", "hd1080", "hd720")
-                        val qualityBg by animateColorAsState(
-                            targetValue = when {
-                                isQualityMenuExpanded -> PlayerOverlayControlActiveBg
-                                isHighQuality -> PlayerOverlayZoomActiveBg
-                                else -> PlayerOverlayControlBg
-                            },
-                            animationSpec = IosSpringSpecs.ColorFade,
-                            label = "quality_bg"
-                        )
-                        val qualityBorder by animateColorAsState(
-                            targetValue = if (isQualityMenuExpanded) YouTubeRed else PlayerOverlayControlBorder,
-                            animationSpec = IosSpringSpecs.ColorFade,
-                            label = "quality_border"
-                        )
-                        val qualityContentColor by animateColorAsState(
-                            targetValue = if (isQualityMenuExpanded) YouTubeRed else Color.White,
-                            animationSpec = IosSpringSpecs.ColorFade,
-                            label = "quality_color"
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .height(controlBtnSize)
-                                .clip(controlShape)
-                                .background(qualityBg)
-                                .border(
-                                    width = if (isQualityMenuExpanded) 1.2.dp else 0.75.dp,
-                                    color = qualityBorder,
-                                    shape = controlShape
-                                )
-                                .iosBounceClick(scaleDown = 0.90f) {
-                                    onToggleQualityMenu(!isQualityMenuExpanded)
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                .padding(horizontal = if (isFullscreen) 8.dp else 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(
-                                    imageVector = PhantomIcons.HighQuality,
-                                    contentDescription = stringResource(R.string.player_quality_format, currentQualityBadge),
-                                    tint = if (isQualityMenuExpanded || isHighQuality) qualityContentColor else Color.White.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(if (isFullscreen) 17.dp else 15.dp)
-                                )
-                                Text(
-                                    text = currentQualityBadge,
-                                    color = qualityContentColor,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-
-                        DropdownMenu(
-                            expanded = isQualityMenuExpanded,
-                            onDismissRequest = { onToggleQualityMenu(false) },
-                            modifier = Modifier
-                                .background(MenuSurfaceDark, menuShape)
-                                .border(0.75.dp, MenuBorderSubtle, menuShape)
-                        ) {
-                            val autoQualityLabel = stringResource(R.string.settings_quality_auto)
-                            val qualityOptions = remember(playerState.availableQualities, autoQualityLabel) {
-                                if (playerState.availableQualities.isNotEmpty()) {
-                                    val list = mutableListOf(VideoQualityOption("auto", autoQualityLabel))
-                                    val availableSet = playerState.availableQualities.toSet()
-                                    ALL_STANDARD_QUALITIES.filter { it.code != "auto" && availableSet.contains(it.code) }.forEach {
-                                        list.add(it)
-                                    }
-                                    if (list.size == 1) ALL_STANDARD_QUALITIES else list
-                                } else {
-                                    ALL_STANDARD_QUALITIES
-                                }
-                            }
-
-                            qualityOptions.forEach { opt ->
-                                val isSelected = (opt.code == playerState.currentQuality)
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = getLocalizedQualityLabel(opt.code),
-                                            color = if (isSelected) YouTubeRed else TextPrimary,
-                                            fontSize = 13.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    },
-                                    leadingIcon = if (isSelected) {
-                                        {
-                                            Icon(
-                                                imageVector = Icons.Default.Check,
-                                                contentDescription = stringResource(R.string.player_selected),
-                                                tint = YouTubeRed,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    } else null,
-                                    onClick = { onSelectQuality(opt) },
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // Zoom to Fill Toggle
-                    val zoomBg by animateColorAsState(
-                        targetValue = if (isZoomToFill) PlayerOverlayZoomActiveBg else PlayerOverlayControlBg,
-                        animationSpec = IosSpringSpecs.ColorFade,
-                        label = "zoom_bg"
+                    PlayerTopActionIcon(
+                        icon = PhantomIcons.ClosedCaption,
+                        contentDescription = stringResource(
+                            if (isCaptionsEnabled) R.string.player_captions_turn_off
+                            else R.string.player_captions_turn_on
+                        ),
+                        tint = ccTint,
+                        isActiveDotVisible = ccActive,
+                        testTag = "player_cc_btn",
+                        onClick = onToggleCaptions
                     )
-                    val zoomBorder by animateColorAsState(
-                        targetValue = if (isZoomToFill) Color.White else PlayerOverlayControlBorder,
-                        animationSpec = IosSpringSpecs.ColorFade,
-                        label = "zoom_border"
-                    )
-                    val zoomTint by animateColorAsState(
-                        targetValue = if (isZoomToFill) Color.White else Color.White.copy(alpha = 0.70f),
-                        animationSpec = IosSpringSpecs.ColorFade,
-                        label = "zoom_tint"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(controlBtnSize)
-                            .clip(controlShape)
-                            .background(zoomBg)
-                            .border(
-                                width = if (isZoomToFill) 1.2.dp else 0.75.dp,
-                                color = zoomBorder,
-                                shape = controlShape
-                            )
-                            .iosBounceClick(scaleDown = 0.90f, onClick = onToggleZoom),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AnimatedContent(
-                            targetState = isZoomToFill,
-                            transitionSpec = { PhantomMotion.IconSwapTransition },
-                            label = "zoom_icon"
-                        ) { zoomed ->
-                            Icon(
-                                imageVector = if (zoomed) PhantomIcons.FitScreen else PhantomIcons.CropFree,
-                                contentDescription = stringResource(if (zoomed) R.string.player_zoom_original else R.string.player_zoom_fill),
-                                tint = zoomTint,
-                                modifier = Modifier.size(controlIconSize)
-                            )
-                        }
-                    }
 
-                    // Screen Lock Button
-                    Box(
-                        modifier = Modifier
-                            .size(controlBtnSize)
-                            .clip(controlShape)
-                            .background(PlayerOverlayControlBg)
-                            .border(0.75.dp, PlayerOverlayControlBorder, controlShape)
-                            .iosBounceClick(scaleDown = 0.90f, onClick = onLockControls),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Lock,
-                            contentDescription = stringResource(R.string.player_lock_screen),
-                            tint = Color.White.copy(alpha = 0.80f),
-                            modifier = Modifier.size(if (isFullscreen) 17.dp else 15.dp)
+                    if (isFullscreen) {
+                        val zoomTint by animateColorAsState(
+                            targetValue = if (isZoomToFill) YouTubeRed else Color.White.copy(alpha = 0.90f),
+                            animationSpec = IosSpringSpecs.ColorFade,
+                            label = "zoom_tint"
+                        )
+                        PlayerTopActionIcon(
+                            icon = if (isZoomToFill) PhantomIcons.FitScreen else PhantomIcons.CropFree,
+                            contentDescription = stringResource(
+                                if (isZoomToFill) R.string.player_zoom_original
+                                else R.string.player_zoom_fill
+                            ),
+                            tint = zoomTint,
+                            isActiveDotVisible = isZoomToFill,
+                            testTag = "player_zoom_btn",
+                            onClick = onToggleZoom
                         )
                     }
 
-                    // Playback Speed Quick Button
-                    val formattedSpeed = remember(playerState.playbackSpeed) {
-                        String.format(Locale.getDefault(), "%.2f", playerState.playbackSpeed)
-                            .trimEnd('0')
-                            .trimEnd('.', ',') + "x"
-                    }
-                    Box(
-                        modifier = Modifier
-                            .height(controlBtnSize)
-                            .clip(controlShape)
-                            .background(PlayerOverlayControlBg)
-                            .border(0.75.dp, PlayerOverlayControlBorder, controlShape)
-                            .iosBounceClick(scaleDown = 0.90f, onClick = onCycleSpeed)
-                            .padding(horizontal = if (isFullscreen) 8.dp else 7.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AnimatedContent(
-                            targetState = formattedSpeed,
-                            transitionSpec = { PhantomMotion.IconSwapTransition },
-                            label = "speed_badge"
-                        ) { speedLabel ->
-                            Text(
-                                text = speedLabel,
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+                    PlayerTopActionIcon(
+                        icon = Icons.Default.Lock,
+                        contentDescription = stringResource(R.string.player_lock_screen),
+                        iconSize = 20.dp,
+                        testTag = "player_lock_btn",
+                        onClick = onLockControls
+                    )
 
-                    // Settings Button
-                    PhantomIconButton(
+                    PlayerTopActionIcon(
                         icon = Icons.Default.Settings,
                         contentDescription = stringResource(R.string.nav_settings),
-                        size = controlBtnSize,
-                        iconSize = if (isFullscreen) 20.dp else 18.dp,
+                        iconSize = 21.dp,
+                        testTag = "player_settings_btn",
                         onClick = onOpenSettings
                     )
                 }
             }
 
-            // Center Transport Controls
+            // Center Transport Controls: 3 clean buttons in portrait, 5 roomy buttons in fullscreen
             Row(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -749,43 +575,43 @@ fun BoxScope.PlayerControlsOverlay(
                         scaleX = centerControlsScale
                         scaleY = centerControlsScale
                     },
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isFullscreen) 22.dp else 28.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 PhantomIconButton(
                     icon = PhantomIcons.SkipPrevious,
                     contentDescription = stringResource(R.string.player_prev_video),
-                    size = 42.dp,
-                    iconSize = 22.dp,
+                    size = 48.dp,
+                    iconSize = 26.dp,
                     tint = if (canSkipPrevious) TextPrimary else TextPrimary.copy(alpha = 0.35f),
+                    modifier = Modifier.testTag("player_prev_btn"),
                     onClick = onSkipPrevious
                 )
 
-                val rewindIcon = when (doubleTapSeekSeconds) {
-                    5 -> PhantomIcons.Replay5
-                    10 -> PhantomIcons.Replay10
-                    30 -> PhantomIcons.Replay30
-                    else -> PhantomIcons.FastRewind
-                }
-                val forwardIcon = when (doubleTapSeekSeconds) {
-                    5 -> PhantomIcons.Forward5
-                    10 -> PhantomIcons.Forward10
-                    30 -> PhantomIcons.Forward30
-                    else -> PhantomIcons.FastForward
+                if (isFullscreen) {
+                    val rewindIcon = when (doubleTapSeekSeconds) {
+                        5 -> PhantomIcons.Replay5
+                        10 -> PhantomIcons.Replay10
+                        30 -> PhantomIcons.Replay30
+                        else -> PhantomIcons.FastRewind
+                    }
+                    PhantomIconButton(
+                        icon = rewindIcon,
+                        contentDescription = "-${stringResource(R.string.settings_seek_seconds, doubleTapSeekSeconds.toString())}",
+                        size = 48.dp,
+                        iconSize = 26.dp,
+                        modifier = Modifier.testTag("player_rewind_btn"),
+                        onClick = onRewind10s
+                    )
                 }
 
-                PhantomIconButton(
-                    icon = rewindIcon,
-                    contentDescription = "-${stringResource(R.string.settings_seek_seconds, doubleTapSeekSeconds.toString())}",
-                    size = 42.dp,
-                    iconSize = 22.dp,
-                    onClick = onRewind10s
-                )
-
+                val playBtnSize = if (isFullscreen) 72.dp else 64.dp
+                val playIconSize = if (isFullscreen) 38.dp else 34.dp
                 Box(
                     modifier = Modifier
-                        .size(64.dp)
-                        .phantomGlassSurface(shape = CircleShape, shadowElevation = 10.dp)
+                        .size(playBtnSize)
+                        .phantomGlassSurface(shape = CircleShape, shadowElevation = 12.dp)
+                        .testTag("player_play_pause_btn")
                         .iosBounceClick(scaleDown = 0.88f) {
                             try {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -801,31 +627,43 @@ fun BoxScope.PlayerControlsOverlay(
                     ) { playing ->
                         Icon(
                             imageVector = if (playing) PhantomIcons.Pause else Icons.Default.PlayArrow,
-                            contentDescription = stringResource(if (playing) R.string.player_pause else R.string.player_play),
+                            contentDescription = stringResource(
+                                if (playing) R.string.player_pause else R.string.player_play
+                            ),
                             tint = TextPrimary,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(playIconSize)
                         )
                     }
                 }
 
-                PhantomIconButton(
-                    icon = forwardIcon,
-                    contentDescription = "+${stringResource(R.string.settings_seek_seconds, doubleTapSeekSeconds.toString())}",
-                    size = 42.dp,
-                    iconSize = 22.dp,
-                    onClick = onForward10s
-                )
+                if (isFullscreen) {
+                    val forwardIcon = when (doubleTapSeekSeconds) {
+                        5 -> PhantomIcons.Forward5
+                        10 -> PhantomIcons.Forward10
+                        30 -> PhantomIcons.Forward30
+                        else -> PhantomIcons.FastForward
+                    }
+                    PhantomIconButton(
+                        icon = forwardIcon,
+                        contentDescription = "+${stringResource(R.string.settings_seek_seconds, doubleTapSeekSeconds.toString())}",
+                        size = 48.dp,
+                        iconSize = 26.dp,
+                        modifier = Modifier.testTag("player_forward_btn"),
+                        onClick = onForward10s
+                    )
+                }
 
                 PhantomIconButton(
                     icon = PhantomIcons.SkipNext,
                     contentDescription = stringResource(R.string.player_next_video),
-                    size = 42.dp,
-                    iconSize = 22.dp,
+                    size = 48.dp,
+                    iconSize = 26.dp,
+                    modifier = Modifier.testTag("player_next_btn"),
                     onClick = onSkipNext
                 )
             }
 
-            // Bottom Scrubber & Fullscreen
+            // Bottom Scrubber & Fullscreen (with subtle Speed + Quality pills in fullscreen)
             PlayerScrubberControls(
                 currentTimeSecProvider = currentTimeSecProvider,
                 durationSecProvider = durationSecProvider,
@@ -836,7 +674,173 @@ fun BoxScope.PlayerControlsOverlay(
                 onScrubbing = onScrubbing,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .align(Alignment.BottomCenter),
+                trailingControls = {
+                    if (isFullscreen) {
+                        val formattedSpeed = remember(playerState.playbackSpeed) {
+                            String.format(Locale.getDefault(), "%.2f", playerState.playbackSpeed)
+                                .trimEnd('0')
+                                .trimEnd('.', ',') + "x"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("player_speed_chip")
+                                .iosBounceClick(scaleDown = 0.92f) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onCycleSpeed()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(chipShape)
+                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AnimatedContent(
+                                    targetState = formattedSpeed,
+                                    transitionSpec = { PhantomMotion.IconSwapTransition },
+                                    label = "speed_badge"
+                                ) { speedLabel ->
+                                    Text(
+                                        text = speedLabel,
+                                        color = Color.White,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+
+                        Box {
+                            val currentQualityBadge = remember(playerState.currentQuality) {
+                                getShortQualityBadge(playerState.currentQuality)
+                            }
+                            val qualityBg by animateColorAsState(
+                                targetValue = if (isQualityMenuExpanded) PlayerOverlayControlActiveBg else Color.White.copy(alpha = 0.14f),
+                                animationSpec = IosSpringSpecs.ColorFade,
+                                label = "quality_pill_bg"
+                            )
+                            val qualityColor by animateColorAsState(
+                                targetValue = if (isQualityMenuExpanded) YouTubeRed else Color.White,
+                                animationSpec = IosSpringSpecs.ColorFade,
+                                label = "quality_pill_color"
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("player_quality_chip")
+                                    .iosBounceClick(scaleDown = 0.92f) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onToggleQualityMenu(!isQualityMenuExpanded)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(chipShape)
+                                        .background(qualityBg)
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = currentQualityBadge,
+                                        color = qualityColor,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+
+                            DropdownMenu(
+                                expanded = isQualityMenuExpanded,
+                                onDismissRequest = { onToggleQualityMenu(false) },
+                                modifier = Modifier
+                                    .background(MenuSurfaceDark, menuShape)
+                                    .border(0.75.dp, MenuBorderSubtle, menuShape)
+                            ) {
+                                val autoQualityLabel = stringResource(R.string.settings_quality_auto)
+                                val qualityOptions = remember(playerState.availableQualities, autoQualityLabel) {
+                                    if (playerState.availableQualities.isNotEmpty()) {
+                                        val list = mutableListOf(VideoQualityOption("auto", autoQualityLabel))
+                                        val availableSet = playerState.availableQualities.toSet()
+                                        ALL_STANDARD_QUALITIES.filter {
+                                            it.code != "auto" && availableSet.contains(it.code)
+                                        }.forEach { list.add(it) }
+                                        if (list.size == 1) ALL_STANDARD_QUALITIES else list
+                                    } else {
+                                        ALL_STANDARD_QUALITIES
+                                    }
+                                }
+
+                                qualityOptions.forEach { opt ->
+                                    val isSelected = (opt.code == playerState.currentQuality)
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = getLocalizedQualityLabel(opt.code),
+                                                color = if (isSelected) YouTubeRed else TextPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        },
+                                        leadingIcon = if (isSelected) {
+                                            {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = stringResource(R.string.player_selected),
+                                                    tint = YouTubeRed,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        } else null,
+                                        onClick = { onSelectQuality(opt) },
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerTopActionIcon(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    tint: Color = Color.White.copy(alpha = 0.92f),
+    iconSize: androidx.compose.ui.unit.Dp = 22.dp,
+    isActiveDotVisible: Boolean = false,
+    testTag: String = "",
+    onClick: () -> Unit
+) {
+    val modifierWithTag = if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier
+    Box(
+        modifier = modifierWithTag
+            .size(48.dp)
+            .clip(CircleShape)
+            .iosBounceClick(scaleDown = 0.88f, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(iconSize)
+        )
+        if (isActiveDotVisible) {
+            Box(
+                modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp)
+                    .size(4.dp)
+                    .clip(CircleShape)
+                    .background(tint)
             )
         }
     }

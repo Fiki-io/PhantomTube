@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -545,6 +546,15 @@ fun BoxScope.PlayerVideoViewportBox(
                 errorCode = playerState.errorCode
             )
 
+            val sponsorPillBottomPadding by animateDpAsState(
+                targetValue = when {
+                    isControlsVisible && !isControlsLocked && isFullscreen -> 74.dp
+                    isControlsVisible && !isControlsLocked -> 58.dp
+                    else -> 16.dp
+                },
+                animationSpec = IosSpringSpecs.TopBarDp,
+                label = "sponsor_pill_bottom"
+            )
             SponsorSkipPill(
                 visible = showSponsorPill,
                 skippedSeconds = lastSkippedSeconds,
@@ -552,8 +562,12 @@ fun BoxScope.PlayerVideoViewportBox(
                 isManualMode = isManualSkipMode,
                 onSkip = onManualSponsorSkip,
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 16.dp),
+                    .align(Alignment.BottomEnd)
+                    .padding(
+                        end = if (isFullscreen) 24.dp else 12.dp,
+                        bottom = sponsorPillBottomPadding.coerceAtLeast(0.dp)
+                    )
+                    .zIndex(32f),
                 onUndo = onUndoSponsorSkip
             )
 
@@ -591,6 +605,8 @@ fun BoxScope.PlayerVideoViewportBox(
                 hasCaptions = hasCaptions,
                 isQualityMenuExpanded = isQualityMenuExpanded,
                 isZoomToFill = isZoomToFill,
+                videoTitle = video.title,
+                channelTitle = video.channelTitle,
                 doubleTapSeekSeconds = doubleTapSeekSeconds,
                 canSkipPrevious = canSkipPrevious,
                 currentTimeSecProvider = currentTimeSecProvider,
@@ -644,7 +660,7 @@ fun BoxScope.PlayerVideoViewportBox(
                 storyboardData = storyboardData,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(bottom = if (isFullscreen) 56.dp else 42.dp)
+                    .padding(bottom = if (isFullscreen) 64.dp else 48.dp)
                     .zIndex(30f)
             )
 
@@ -654,7 +670,7 @@ fun BoxScope.PlayerVideoViewportBox(
                 exit = fadeOut(tween(180)) + slideOutVertically(targetOffsetY = { -it / 2 }),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = if (isFullscreen) 56.dp else 40.dp)
+                    .padding(top = if (isFullscreen) 68.dp else 56.dp)
                     .zIndex(45f)
             ) {
                 Row(

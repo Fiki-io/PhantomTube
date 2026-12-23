@@ -267,7 +267,7 @@ class PhantomPreferences(context: Context) {
     companion object {
         internal const val PREFS_NAME = "phantom_user_preferences"
         private const val HTTP_CACHE_DIR_NAME = "http_cache"
-        private const val HTTP_CACHE_MAX_BYTES = 8L * 1024 * 1024
+        private const val HTTP_CACHE_MAX_BYTES = 16L * 1024 * 1024
 
         private const val KEY_DEFAULT_QUALITY = "pref_default_quality"
         private const val KEY_DEFAULT_SPEED = "pref_default_speed"
