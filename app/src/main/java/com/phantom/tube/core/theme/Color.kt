@@ -37,13 +37,13 @@ val BubblePillGlassBorderTop = Color(0x4DFFFFFF)
 val BubblePillGlassBorderBottom = Color(0x14FFFFFF)
 
 // Translucent Glass Sheet & Miniplayer Palette
-val GlassSheetBgTop = Color(0xEB18181C)
-val GlassSheetBgBottom = Color(0xF6101013)
+val GlassSheetBgTop = Color(0xFA16161B)
+val GlassSheetBgBottom = Color(0xFF0E0E11)
 val GlassSheetTopRim = Color(0x3BFFFFFF)
 val GlassSheetEdgeRim = Color(0x16FFFFFF)
 val GlassSheetBottomRim = Color(0x0AFFFFFF)
-val GlassSheetInnerSheen = Color(0x13FFFFFF)
-val GlassSheetScrim = Color(0x9E000000)
+val GlassSheetInnerSheen = Color(0x12FFFFFF)
+val GlassSheetScrim = Color(0xB8000000)
 val GlassHandleColor = Color(0x4DFFFFFF)
 
 // Clean dark surface tokens

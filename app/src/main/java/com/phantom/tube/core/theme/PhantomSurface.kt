@@ -9,6 +9,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -16,7 +17,7 @@ private val DefaultBorderColor = Color.White.copy(alpha = 0.12f)
 
 private val MiniGlassBgBrush = Brush.verticalGradient(
     colorStops = arrayOf(
-        0.0f to BubbleDockInnerSheen,
+        0.0f to BubbleDockInnerSheen.compositeOver(BubbleDockBg),
         0.48f to BubbleDockBg,
         1.0f to BubbleDockBgBottom
     )
@@ -27,7 +28,7 @@ private val MiniGlassBorderBrush = Brush.verticalGradient(
 
 private val SheetGlassBgBrush = Brush.verticalGradient(
     colorStops = arrayOf(
-        0.0f to GlassSheetInnerSheen,
+        0.0f to GlassSheetInnerSheen.compositeOver(GlassSheetBgTop),
         0.22f to GlassSheetBgTop,
         1.0f to GlassSheetBgBottom
     )

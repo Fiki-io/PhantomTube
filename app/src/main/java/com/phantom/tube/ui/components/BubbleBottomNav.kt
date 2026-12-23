@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -142,7 +143,7 @@ fun BubbleBottomNav(
     val dockSurfaceBrush = remember {
         Brush.verticalGradient(
             colorStops = arrayOf(
-                0.0f to BubbleDockInnerSheen,
+                0.0f to BubbleDockInnerSheen.compositeOver(BubbleDockBg),
                 0.45f to BubbleDockBg,
                 1.0f to BubbleDockBgBottom
             )

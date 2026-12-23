@@ -1,6 +1,8 @@
 package com.phantom.tube.ui.screens.player.components
 
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -39,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -101,6 +104,13 @@ fun BoxScope.PlayerPortraitSheetContent(
 
     var recVideoToDownload by remember { mutableStateOf<VideoItem?>(null) }
 
+    val isAnyOverlaySheetOpen = showMixSheet || showCommentsSheet || showDescriptionSheet || showSettingsSheet
+    val backdropBlurRadius by animateDpAsState(
+        targetValue = if (isAnyOverlaySheetOpen) 12.dp else 0.dp,
+        animationSpec = tween(durationMillis = 180),
+        label = "player_sheet_backdrop_blur"
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -119,8 +129,22 @@ fun BoxScope.PlayerPortraitSheetContent(
                 .aspectRatio(16f / 9f)
         )
 
-        // Drag handle
         Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .then(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropBlurRadius > 0.dp) {
+                        Modifier.blur(backdropBlurRadius)
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+
+                // Drag handle
+                Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(dragModifier)
@@ -240,6 +264,21 @@ fun BoxScope.PlayerPortraitSheetContent(
                         }
                     }
                 }
+            }
+            }
+            }
+
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isAnyOverlaySheetOpen,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(140)),
+                modifier = Modifier.matchParentSize()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f))
+                )
             }
         }
     }

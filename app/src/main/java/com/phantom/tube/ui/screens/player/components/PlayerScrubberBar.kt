@@ -82,8 +82,8 @@ fun PlayerScrubberControls(
 
     Box(
         modifier = modifier.padding(
-            start = if (isFullscreen) 20.dp else 10.dp,
-            end = if (isFullscreen) 20.dp else 10.dp,
+            start = if (isFullscreen) 20.dp else 0.dp,
+            end = if (isFullscreen) 20.dp else 0.dp,
             bottom = if (isFullscreen) 8.dp else 0.dp
         )
     ) {
@@ -91,6 +91,7 @@ fun PlayerScrubberControls(
             progress = progFrac,
             bufferedFraction = bufFrac,
             showThumb = true,
+            alignTrackToBottom = !isFullscreen,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(if (isFullscreen) 28.dp else 24.dp)
@@ -103,8 +104,8 @@ fun PlayerScrubberControls(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(
-                    start = if (isFullscreen) 4.dp else 2.dp,
-                    bottom = if (isFullscreen) 26.dp else 22.dp
+                    start = if (isFullscreen) 4.dp else 12.dp,
+                    bottom = if (isFullscreen) 24.dp else 14.dp
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -134,8 +135,8 @@ fun PlayerScrubberControls(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(
-                    end = if (isFullscreen) 4.dp else 0.dp,
-                    bottom = if (isFullscreen) 14.dp else 6.dp
+                    end = if (isFullscreen) 4.dp else 2.dp,
+                    bottom = if (isFullscreen) 12.dp else 2.dp
                 ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)

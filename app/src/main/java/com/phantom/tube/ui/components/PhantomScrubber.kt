@@ -34,6 +34,7 @@ fun PhantomScrubber(
     bufferedFraction: Float,   // 0.0f to 1.0f
     modifier: Modifier = Modifier,
     showThumb: Boolean = true,
+    alignTrackToBottom: Boolean = false,
     onSeek: (Float) -> Unit = {},
     onScrubbing: (isScrubbing: Boolean, fraction: Float, touchX: Float) -> Unit = { _, _, _ -> }
 ) {
@@ -48,7 +49,12 @@ fun PhantomScrubber(
         label = "scrubber_track_height"
     )
     val animatedThumbRadius by animateDpAsState(
-        targetValue = if (isDragging) 8.5.dp else 5.5.dp,
+        targetValue = when {
+            isDragging && alignTrackToBottom -> 7.5.dp
+            isDragging -> 8.5.dp
+            alignTrackToBottom -> 4.5.dp
+            else -> 5.5.dp
+        },
         animationSpec = IosSpringSpecs.TopBarDp,
         label = "scrubber_thumb_radius"
     )
@@ -104,7 +110,14 @@ fun PhantomScrubber(
 
             val trackHeight = (if (!showThumb) size.height else animatedTrackHeight.toPx()).coerceAtMost(size.height)
             val thumbRadius = animatedThumbRadius.toPx()
-            val yOffset = if (!showThumb) 0f else ((size.height - trackHeight) / 2f).coerceAtLeast(0f)
+            val yOffset = when {
+                !showThumb -> 0f
+                alignTrackToBottom -> {
+                    val bottomClearance = 1.dp.toPx()
+                    (size.height - trackHeight - bottomClearance).coerceAtLeast(0f)
+                }
+                else -> ((size.height - trackHeight) / 2f).coerceAtLeast(0f)
+            }
             val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
 
             // 1. Base Track (unplayed)
@@ -142,7 +155,10 @@ fun PhantomScrubber(
                 val minX = thumbRadius
                 val maxX = (size.width - thumbRadius).coerceAtLeast(minX)
                 val thumbX = if (maxX >= minX) playedWidth.coerceIn(minX, maxX) else size.width / 2f
-                val thumbY = yOffset + trackHeight / 2f
+                val maxThumbY = (size.height - thumbRadius).coerceAtLeast(0f)
+                val thumbY = (yOffset + trackHeight / 2f).let {
+                    if (alignTrackToBottom) it.coerceAtMost(maxThumbY) else it
+                }
 
                 if (isDragging) {
                     drawCircle(

@@ -548,8 +548,8 @@ fun BoxScope.PlayerVideoViewportBox(
 
             val sponsorPillBottomPadding by animateDpAsState(
                 targetValue = when {
-                    isControlsVisible && !isControlsLocked && isFullscreen -> 74.dp
-                    isControlsVisible && !isControlsLocked -> 58.dp
+                    isControlsVisible && !isControlsLocked && isFullscreen -> 68.dp
+                    isControlsVisible && !isControlsLocked -> 50.dp
                     else -> 16.dp
                 },
                 animationSpec = IosSpringSpecs.TopBarDp,
@@ -660,7 +660,7 @@ fun BoxScope.PlayerVideoViewportBox(
                 storyboardData = storyboardData,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(bottom = if (isFullscreen) 64.dp else 48.dp)
+                    .padding(bottom = if (isFullscreen) 58.dp else 40.dp)
                     .zIndex(30f)
             )
 
