@@ -536,13 +536,15 @@ private fun androidx.compose.foundation.layout.BoxScope.PlayerViewportBridgeSect
         },
         onToggleQualityMenu = { expanded -> session.isQualityMenuExpanded = expanded },
         onSelectQuality = { opt ->
-            if (session.isAudioOnly && opt.code != "tiny") {
+            val isLiveHls = session.playerState.availableQualities.any { it.equals("hls", ignoreCase = true) }
+            val targetQ = if (isLiveHls) opt.code else "medium"
+            if (session.isAudioOnly) {
                 session.isAudioOnly = false
                 session.controller.setAudioOnly(false)
             }
-            session.previousQualityBeforeAudioOnly = opt.code
-            session.playerState = session.playerState.copy(currentQuality = opt.code)
-            session.controller.setPlaybackQuality(opt.code)
+            session.previousQualityBeforeAudioOnly = targetQ
+            session.playerState = session.playerState.copy(currentQuality = targetQ)
+            session.controller.setPlaybackQuality(targetQ)
             session.isQualityMenuExpanded = false
             session.showNotice(context.getString(R.string.player_quality_format, opt.label))
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -722,13 +724,15 @@ private fun androidx.compose.foundation.layout.BoxScope.PlayerSheetsBridgeSectio
             session.controller.setPlaybackRate(speed)
         },
         onQualitySelected = { quality ->
-            if (session.isAudioOnly && quality != "tiny") {
+            val isLiveHls = session.playerState.availableQualities.any { it.equals("hls", ignoreCase = true) }
+            val targetQ = if (isLiveHls) quality else "medium"
+            if (session.isAudioOnly) {
                 session.isAudioOnly = false
                 session.controller.setAudioOnly(false)
             }
-            session.previousQualityBeforeAudioOnly = quality
-            session.playerState = session.playerState.copy(currentQuality = quality)
-            session.controller.setPlaybackQuality(quality)
+            session.previousQualityBeforeAudioOnly = targetQ
+            session.playerState = session.playerState.copy(currentQuality = targetQ)
+            session.controller.setPlaybackQuality(targetQ)
         },
         onDoubleTapSeekSelected = { seconds ->
             repository.preferences?.setDoubleTapSeekSeconds(seconds)
@@ -1357,10 +1361,7 @@ private fun PlayerLifecycleEffects(
             session.dragOffsetY = 0f
             session.portraitDragPx = 0f
             if (!session.isAudioOnly) {
-                val restoreQ = session.playerState.currentQuality
-                    .takeIf { it.isNotBlank() && it != "tiny" }
-                    ?: session.qualityBeforeBackground.takeIf { it.isNotBlank() && it != "tiny" }
-                    ?: (repository.preferences?.defaultQuality?.value ?: "auto")
+                val restoreQ = if (session.playerState.currentQuality.equals("hls", ignoreCase = true)) "hls" else "medium"
                 session.controller.setVideoSurfaceActive(true, restoreQ)
             }
             try {
@@ -1609,6 +1610,11 @@ private fun PlayerMediaServiceEffect(session: PlayerSessionState) {
                                 keepSponsorTick = activePlayback && session.hasPendingSponsorSegments()
                             )
                             session.controller.setVideoSurfaceActive(false)
+                            // Aggressively trim bitmap/graphics caches when backgrounded with audio active
+                            com.phantom.tube.core.util.PhantomMemoryOptimizer.trimNow(
+                                context = context,
+                                aggressiveGraphicsPurge = true
+                            )
                         }
                     }
                 }
@@ -1623,10 +1629,9 @@ private fun PlayerMediaServiceEffect(session: PlayerSessionState) {
                         session.controller.requestStoryboard()
                     }
                     if (!session.isAudioOnly) {
-                        val restoreQ = session.qualityBeforeBackground
-                            .takeIf { it.isNotBlank() && it != "tiny" }
-                            ?: session.playerState.currentQuality.takeIf { it.isNotBlank() && it != "tiny" }
-                            ?: (repository.preferences?.defaultQuality?.value ?: "auto")
+                        val restoreQ = if (session.playerState.currentQuality.equals("hls", ignoreCase = true) ||
+                            session.qualityBeforeBackground.equals("hls", ignoreCase = true)
+                        ) "hls" else "medium"
                         session.controller.setVideoSurfaceActive(true, restoreQ)
                     }
                 }

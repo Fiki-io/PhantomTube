@@ -102,6 +102,11 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <service
+            android:name=".player.oracle.StreamOracleService"
+            android:exported="false"
+            android:process=":oracle" />
+
 
         <provider
             android:name="androidx.core.content.FileProvider"

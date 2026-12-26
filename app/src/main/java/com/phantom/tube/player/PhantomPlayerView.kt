@@ -1,328 +1,1117 @@
 package com.phantom.tube.player
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.media.PlaybackParams
 import android.net.Uri
-import android.util.AttributeSet
+import android.os.Build
+import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
-import com.phantom.tube.core.config.PhantomConfig
 import com.phantom.tube.core.network.HttpCacheControl
 import com.phantom.tube.core.network.HttpRequest
 import com.phantom.tube.core.network.PhantomHttpClient
+import com.phantom.tube.player.oracle.OracleStreamResolver
+import com.phantom.tube.player.oracle.ResolvedStream
+import java.net.URI
+import java.util.concurrent.TimeUnit
+import kotlin.math.pow
+import kotlin.math.roundToInt
 
-class PhantomBackgroundWebView @JvmOverloads constructor(
-    context: Context,
-    attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
-) : WebView(context, attrs, defStyleAttr) {
+private data class HlsVariant(
+    val code: String,
+    val url: String,
+    val height: Int,
+    val bandwidth: Long
+)
 
-    @Volatile
-    var allowBackgroundExecution: Boolean = true
-
-    private var isIdleSuspended: Boolean = false
-
-    init {
-        // Render directly to the hardware-accelerated window surface without allocating a duplicate offscreen FBO texture
-        setLayerType(View.LAYER_TYPE_NONE, null)
-        isVerticalScrollBarEnabled = false
-        isHorizontalScrollBarEnabled = false
-        overScrollMode = View.OVER_SCROLL_NEVER
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            setRendererPriorityPolicy(RENDERER_PRIORITY_IMPORTANT, false)
-        }
-    }
-
-    fun updateRendererPriority(important: Boolean, waivedWhenNotVisible: Boolean) {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            val priority = if (important) RENDERER_PRIORITY_IMPORTANT else RENDERER_PRIORITY_BOUND
-            setRendererPriorityPolicy(priority, waivedWhenNotVisible)
-        }
-    }
-
-    fun suspendForIdleBackground() {
-        allowBackgroundExecution = false
-        if (isIdleSuspended) return
-        isIdleSuspended = true
-        updateRendererPriority(important = false, waivedWhenNotVisible = true)
-        try {
-            super.onWindowVisibilityChanged(View.GONE)
-            super.onPause()
-        } catch (_: Exception) {
-        }
-    }
-
-    fun resumeFromIdleBackground() {
-        if (!isIdleSuspended) return
-        isIdleSuspended = false
-        try {
-            super.onWindowVisibilityChanged(View.VISIBLE)
-            super.onResume()
-            resumeTimers()
-        } catch (_: Exception) {
-        }
-    }
-
-    override fun onWindowVisibilityChanged(visibility: Int) {
-        // Keep WebContents visible while background playback session is allowed so Chromium does not
-        // suspend WebMediaPlayer or MSE decoding on background pause/track transitions.
-        if (visibility == View.VISIBLE || allowBackgroundExecution) {
-            super.onWindowVisibilityChanged(View.VISIBLE)
-        } else {
-            super.onWindowVisibilityChanged(visibility)
-        }
-    }
-
-    override fun onPause() {
-        if (allowBackgroundExecution) {
-            resumeTimers()
-        } else {
-            super.onPause()
-        }
-    }
-}
-
+/**
+ * 100% Native Android [MediaPlayer] + [SurfaceView] player controller.
+ *
+ * Streams direct progressive MP4 (`itag=18`, 360p) for VOD and HLS (`index.m3u8`) for livestreams
+ * (with native multi-resolution variant switching up to 1080p/4K when present in the master manifest),
+ * resolved by the ephemeral `:oracle` process with zero in-process WebView.
+ */
 class PhantomPlayerController(context: Context) {
+
     private val appContext: Context = context.applicationContext
-    private var webView: WebView? = null
-    private var isReady = false
-    private var pendingVideoId: String? = null
-    private var pendingStartSeconds: Float = 0f
-    private var isSurfaceCollapsed = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val audioManager: AudioManager? =
+        appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
-    private var isRendererProtected: Boolean? = null
+    private val playbackAudioAttributes: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+        .build()
 
-    fun attachWebView(view: WebView) {
-        this.webView = view
-        isRendererProtected = null
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private var hasAudioFocus: Boolean = false
+    private var resumeOnFocusGain: Boolean = false
+    private var isDucked: Boolean = false
+    @Volatile
+    var isPausedByTransientFocus: Boolean = false
+        private set
+    private var duckRestoreRunnable: Runnable? = null
+
+    private val hlsHttpClient: PhantomHttpClient by lazy {
+        PhantomHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
     }
 
-    fun onRendererGone() {
-        webView = null
-        isReady = false
-        isRendererProtected = null
-    }
+    private var mediaPlayer: MediaPlayer? = null
+    private var bridge: PhantomPlayerBridge? = null
+    private var surfaceHolder: SurfaceHolder? = null
+    private var surfaceContainer: VideoAspectContainer? = null
+    private var surfaceView: SurfaceView? = null
 
-    fun setBackgroundExecutionAllowed(allowed: Boolean) {
-        val target = webView as? PhantomBackgroundWebView ?: return
-        target.allowBackgroundExecution = allowed
-        if (allowed) {
-            if (Looper.myLooper() == Looper.getMainLooper()) {
-                target.resumeFromIdleBackground()
-            } else {
-                target.post { target.resumeFromIdleBackground() }
+    private var currentVideoId: String = ""
+    private var pendingStartSec: Float = 0f
+    private var activeStream: ResolvedStream? = null
+    private var liveVariants: Map<String, HlsVariant> = emptyMap()
+    private var liveVariantOrder: List<String> = NATIVE_LIVE_QUALITIES
+    private var selectedLiveQuality: String = "hls"
+    private var isPrepared: Boolean = false
+    private var isPreparingOrResolving: Boolean = false
+    private var isPlayingIntended: Boolean = false
+    private var isAudioOnlyMode: Boolean = false
+    private var isSurfaceWanted: Boolean = true
+    private var isBackgroundMode: Boolean = false
+    private var isZoomToFill: Boolean = false
+    private var keepSponsorTick: Boolean = false
+    private var isLooping: Boolean = false
+    private var playbackRate: Float = 1.0f
+    private var bufferedFraction: Float = 0f
+    private var knownDurationSec: Float = 0f
+    private var lastPositionSec: Float = 0f
+    private var videoWidth: Int = 0
+    private var videoHeight: Int = 0
+    private var hasRetriedRefresh: Boolean = false
+    private var readyNotified: Boolean = false
+    private var isReleased: Boolean = false
+
+    // Smooth audio fade state
+    private var currentFadeVolume: Float = 1.0f
+    private var sleepFadeFactor: Float = 1.0f
+    private var fadeSeq: Int = 0
+    private var fadeRunnable: Runnable? = null
+
+    private var tickerRunnable: Runnable? = null
+
+    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        runOnMain {
+            if (isReleased) return@runOnMain
+            when (focusChange) {
+                AudioManager.AUDIOFOCUS_LOSS -> {
+                    Log.d(TAG, "AudioFocus LOST")
+                    cancelDuckRestore()
+                    hasAudioFocus = false
+                    isDucked = false
+                    resumeOnFocusGain = false
+                    isPausedByTransientFocus = false
+                    pauseInternal(immediate = true, abandonFocus = true)
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                    Log.d(TAG, "AudioFocus LOST_TRANSIENT (wasPlaying=$isPlayingIntended)")
+                    cancelDuckRestore()
+                    hasAudioFocus = false
+                    isDucked = false
+                    val wasPlaying = isPlayingIntended || (isPrepared && runCatching { mediaPlayer?.isPlaying == true }.getOrDefault(false))
+                    resumeOnFocusGain = wasPlaying
+                    isPausedByTransientFocus = wasPlaying
+                    if (wasPlaying) {
+                        pauseInternal(immediate = true, abandonFocus = false)
+                    }
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                    Log.d(TAG, "AudioFocus LOST_TRANSIENT_CAN_DUCK (ducking)")
+                    // Never stop playback for short notifications / duckable audio.
+                    // Lower volume to DUCK_VOLUME and schedule a safety restore in case the ROM
+                    // omits AUDIOFOCUS_GAIN after the interrupting app abandons focus.
+                    if (isPlayingIntended || (isPrepared && runCatching { mediaPlayer?.isPlaying == true }.getOrDefault(false))) {
+                        isDucked = true
+                        cancelAudioFade()
+                        applyEffectiveVolume(currentFadeVolume)
+                        scheduleDuckRestore()
+                    }
+                }
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    Log.d(TAG, "AudioFocus GAIN (resume=$resumeOnFocusGain ducked=$isDucked)")
+                    cancelDuckRestore()
+                    hasAudioFocus = true
+                    val wasDucked = isDucked
+                    val shouldResume = resumeOnFocusGain
+                    isDucked = false
+                    resumeOnFocusGain = false
+                    isPausedByTransientFocus = false
+                    if (shouldResume) {
+                        play()
+                    } else if (wasDucked && isPrepared && isPlayingIntended) {
+                        startVolumeFade(1f, 350L)
+                    }
+                }
             }
         }
+    }
+
+    private val videoSizeListener = MediaPlayer.OnVideoSizeChangedListener { player, w, h ->
+        if (w > 0 && h > 0) {
+            runOnMain {
+                videoWidth = w
+                videoHeight = h
+                surfaceContainer?.setVideoSize(w, h)
+                if (isPrepared && player === mediaPlayer) {
+                    applyScalingModeInternal(player)
+                }
+            }
+        }
+    }
+
+    private inline fun runOnMain(crossinline block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post { block() }
+        }
+    }
+
+    private fun requestAudioFocus(): Int {
+        val am = audioManager ?: return AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        val req = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(playbackAudioAttributes)
+            .setAcceptsDelayedFocusGain(true)
+            // Request explicit callbacks (notified: true) so we duck cleanly for notifications
+            // and auto-restore volume even on OEM ROMs that omit AUDIOFOCUS_GAIN.
+            .setWillPauseWhenDucked(true)
+            .setOnAudioFocusChangeListener(audioFocusChangeListener, mainHandler)
+            .build()
+            .also { audioFocusRequest = it }
+        return try {
+            val result = am.requestAudioFocus(req)
+            hasAudioFocus = (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+            result
+        } catch (e: Exception) {
+            Log.w(TAG, "requestAudioFocus failed", e)
+            AudioManager.AUDIOFOCUS_REQUEST_FAILED
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        cancelDuckRestore()
+        hasAudioFocus = false
+        isDucked = false
+        val am = audioManager ?: return
+        audioFocusRequest?.let { req ->
+            try {
+                am.abandonAudioFocusRequest(req)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun cancelDuckRestore() {
+        duckRestoreRunnable?.let { mainHandler.removeCallbacks(it) }
+        duckRestoreRunnable = null
+    }
+
+    private fun scheduleDuckRestore() {
+        cancelDuckRestore()
+        val r = Runnable {
+            duckRestoreRunnable = null
+            if (!isReleased && isDucked) {
+                isDucked = false
+                if (isPrepared && isPlayingIntended) {
+                    startVolumeFade(1f, 450L)
+                }
+            }
+        }
+        duckRestoreRunnable = r
+        mainHandler.postDelayed(r, DUCK_SAFETY_RESTORE_MS)
+    }
+
+    fun attachBridge(playerBridge: PhantomPlayerBridge) {
+        this.bridge = playerBridge
+        if (!readyNotified) {
+            readyNotified = true
+            runOnMain {
+                if (!isReleased) {
+                    bridge?.onReadyCallback?.invoke()
+                }
+            }
+        }
+    }
+
+    internal fun attachSurface(container: VideoAspectContainer, view: SurfaceView, holder: SurfaceHolder) {
+        this.surfaceContainer = container
+        this.surfaceView = view
+        this.surfaceHolder = holder
+        container.setZoomToFill(isZoomToFill)
+        container.setVideoSize(videoWidth, videoHeight)
+        applyDisplaySurface()
+        mediaPlayer?.let { mp ->
+            if (isPrepared) {
+                applyScalingModeInternal(mp)
+            }
+        }
+    }
+
+    fun detachSurface(holder: SurfaceHolder) {
+        if (surfaceHolder === holder) {
+            surfaceHolder = null
+            try {
+                mediaPlayer?.setDisplay(null)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun setZoomToFill(enabled: Boolean) {
+        if (isZoomToFill == enabled) return
+        isZoomToFill = enabled
+        runOnMain {
+            surfaceContainer?.setZoomToFill(enabled)
+            mediaPlayer?.let { mp ->
+                if (isPrepared) {
+                    applyScalingModeInternal(mp)
+                }
+            }
+        }
+    }
+
+    private fun applyScalingModeInternal(mp: MediaPlayer) {
+        val mode = if (isZoomToFill) {
+            MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+        } else {
+            MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT
+        }
+        runCatching { mp.setVideoScalingMode(mode) }
+    }
+
+    private fun applyDisplaySurface() {
+        val mp = mediaPlayer
+        val shouldShowVideo = !isAudioOnlyMode && isSurfaceWanted && !isBackgroundMode
+        val targetHolder = if (shouldShowVideo && surfaceHolder?.surface?.isValid == true) surfaceHolder else null
+        try {
+            mp?.setDisplay(targetHolder)
+        } catch (_: Exception) {
+        }
+        // Use View.GONE when hidden/backgrounded so SurfaceFlinger releases BufferQueue RAM
+        try {
+            surfaceView?.let { sv ->
+                val targetVis = if (shouldShowVideo) View.VISIBLE else View.GONE
+                if (sv.visibility != targetVis) {
+                    sv.visibility = targetVis
+                    surfaceContainer?.requestLayout()
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    @Suppress("UNUSED_PARAMETER")
+    fun setBackgroundExecutionAllowed(allowed: Boolean) {
+        // Native MediaPlayer continues smoothly in background.
     }
 
     fun setIdleSuspended(suspended: Boolean) {
-        val target = webView as? PhantomBackgroundWebView ?: return
-        val applyAction = {
-            if (suspended) {
-                isRendererProtected = false
-                target.suspendForIdleBackground()
-                com.phantom.tube.core.util.PhantomMemoryOptimizer.trimNow(
-                    context = appContext,
-                    aggressiveGraphicsPurge = false
-                )
-            } else {
-                target.resumeFromIdleBackground()
-            }
-        }
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            applyAction()
-        } else {
-            target.post(applyAction)
+        if (suspended) {
+            stopTimeTicker()
+        } else if (isPrepared && isPlayingIntended) {
+            startTimeTicker()
         }
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun setBackgroundPriorityProtected(protected: Boolean) {
-        if (isRendererProtected == protected) return
-        isRendererProtected = protected
-        val target = webView as? PhantomBackgroundWebView ?: return
-        val applyPriority = {
-            try {
-                if (protected) {
-                    target.resumeFromIdleBackground()
-                    target.updateRendererPriority(important = true, waivedWhenNotVisible = false)
-                } else {
-                    target.updateRendererPriority(important = false, waivedWhenNotVisible = true)
-                }
-            } catch (_: Exception) {
-            }
-        }
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            applyPriority()
-        } else {
-            target.post(applyPriority)
-        }
+        // Managed by PhantomMediaService foreground state.
     }
 
     fun setBackgroundMode(backgrounded: Boolean, keepSponsorTick: Boolean) {
-        PhantomRenderEngine.isBackgroundMode = backgrounded
-        evaluateJs("if (window.setBackgroundMode) window.setBackgroundMode($backgrounded, $keepSponsorTick);")
+        isBackgroundMode = backgrounded
+        this.keepSponsorTick = keepSponsorTick
+        runOnMain {
+            applyDisplaySurface()
+            if (isPrepared && isPlayingIntended) {
+                startTimeTicker()
+            }
+        }
     }
 
     fun onReady() {
-        isReady = true
-        val targetId = pendingVideoId
-        if (targetId != null) {
-            loadVideo(targetId, pendingStartSeconds)
-            pendingVideoId = null
-            pendingStartSeconds = 0f
-        }
+        readyNotified = true
     }
 
     fun setPhysicalViewportCollapsed(collapsed: Boolean) {
-        if (isSurfaceCollapsed == collapsed) return
-        isSurfaceCollapsed = collapsed
-        val target = webView ?: return
-        target.post {
-            try {
-                val lp = target.layoutParams
-                if (lp != null) {
-                    val targetSize = if (collapsed) 1 else ViewGroup.LayoutParams.MATCH_PARENT
-                    if (lp.width != targetSize || lp.height != targetSize) {
-                        lp.width = targetSize
-                        lp.height = targetSize
-                        target.layoutParams = lp
-                        target.requestLayout()
-                    }
-                }
-            } catch (_: Exception) {
-            }
-        }
+        isSurfaceWanted = !collapsed
+        runOnMain { applyDisplaySurface() }
     }
 
     fun loadVideo(videoId: String, startSeconds: Float = 0f) {
-        setIdleSuspended(false)
-        setBackgroundPriorityProtected(true)
-        if (isReady && webView != null) {
-            evaluateJs("window.loadVideo('${escapeJsArg(videoId)}', $startSeconds);")
-        } else {
-            pendingVideoId = videoId
-            pendingStartSeconds = startSeconds
+        val cleanId = videoId.trim()
+        if (cleanId.isBlank()) return
+        runOnMain {
+            isReleased = false
+            resumeOnFocusGain = false
+            isDucked = false
+            cancelAudioFade()
+            stopTimeTicker()
+            releaseMediaPlayerOnly()
+
+            currentVideoId = cleanId
+            pendingStartSec = startSeconds.coerceAtLeast(0f)
+            lastPositionSec = pendingStartSec
+            knownDurationSec = 0f
+            bufferedFraction = 0f
+            videoWidth = 0
+            videoHeight = 0
+            surfaceContainer?.setVideoSize(0, 0)
+            isPrepared = false
+            isPreparingOrResolving = true
+            isPlayingIntended = true
+            hasRetriedRefresh = false
+            sleepFadeFactor = 1.0f
+            activeStream = null
+            liveVariants = emptyMap()
+            liveVariantOrder = NATIVE_LIVE_QUALITIES
+            selectedLiveQuality = "hls"
+
+            applyDisplaySurface()
+            bridge?.onStateChangeCallback?.invoke(3) // BUFFERING
+            resolveAndPrepare(cleanId, forceRefresh = false)
         }
     }
 
+    private fun resolveAndPrepare(videoId: String, forceRefresh: Boolean) {
+        OracleStreamResolver.resolve(
+            context = appContext,
+            videoId = videoId,
+            forceRefresh = forceRefresh,
+            onDuration = { durSec ->
+                if (videoId == currentVideoId && durSec > 0f) {
+                    knownDurationSec = durSec
+                }
+            },
+            onResolved = { stream ->
+                if (isReleased || videoId != currentVideoId) return@resolve
+                activeStream = stream
+                prepareNativePlayer(stream, overrideUrl = stream.url)
+                if (stream.isLive) {
+                    fetchLiveHlsVariantsAsync(stream)
+                }
+            },
+            onError = { code ->
+                if (isReleased || videoId != currentVideoId) return@resolve
+                isPreparingOrResolving = false
+                isPlayingIntended = false
+                Log.w(TAG, "Oracle resolve failed for $videoId (code=$code)")
+                bridge?.onErrorCallback?.invoke(code)
+            }
+        )
+    }
+
+    private fun fetchLiveHlsVariantsAsync(stream: ResolvedStream) {
+        val targetVideoId = stream.videoId
+        val masterUrl = stream.url
+        Thread({
+            try {
+                val reqBuilder = HttpRequest.Builder()
+                    .url(masterUrl)
+                    .cacheControl(HttpCacheControl.FORCE_NETWORK)
+                for ((k, v) in stream.headers) {
+                    if (!k.equals("Accept-Encoding", true) && !k.equals("Range", true)) {
+                        reqBuilder.header(k, v)
+                    }
+                }
+                hlsHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                    if (!resp.isSuccessful) return@Thread
+                    val playlist = resp.body?.string().orEmpty()
+                    val variants = parseHlsMasterVariants(masterUrl, playlist)
+                    if (variants.isNotEmpty()) {
+                        val order = listOf("hls") + variants.map { it.code }
+                        val map = variants.associateBy { it.code }
+                        runOnMain {
+                            if (isReleased || currentVideoId != targetVideoId || activeStream?.isLive != true) {
+                                return@runOnMain
+                            }
+                            liveVariants = map
+                            liveVariantOrder = order
+                            if (selectedLiveQuality != "hls" && !map.containsKey(selectedLiveQuality)) {
+                                selectedLiveQuality = "hls"
+                            }
+                            bridge?.onQualityChangeCallback?.invoke(selectedLiveQuality, liveVariantOrder)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to fetch HLS master variants for $targetVideoId", e)
+            }
+        }, "PhantomHlsParser").apply { isDaemon = true }.start()
+    }
+
+    private fun parseHlsMasterVariants(masterUrl: String, playlist: String): List<HlsVariant> {
+        val lines = playlist.lines().map { it.trim() }
+        val byCode = LinkedHashMap<String, HlsVariant>()
+        val resRegex = Regex("""RESOLUTION=\d+x(\d+)""", RegexOption.IGNORE_CASE)
+        val bwRegex = Regex("""BANDWIDTH=(\d+)""", RegexOption.IGNORE_CASE)
+        var i = 0
+        while (i < lines.size) {
+            val line = lines[i]
+            if (line.startsWith("#EXT-X-STREAM-INF:", ignoreCase = true)) {
+                val height = resRegex.find(line)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                val bandwidth = bwRegex.find(line)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                var j = i + 1
+                while (j < lines.size && (lines[j].isEmpty() || lines[j].startsWith("#"))) {
+                    j++
+                }
+                if (j < lines.size && height > 0) {
+                    val rawUri = lines[j]
+                    val resolvedUrl = try {
+                        URI(masterUrl).resolve(rawUri).toString()
+                    } catch (_: Exception) {
+                        rawUri
+                    }
+                    val code = when {
+                        height >= 2160 -> "hd2160"
+                        height >= 1440 -> "hd1440"
+                        height >= 1080 -> "hd1080"
+                        height >= 720 -> "hd720"
+                        height >= 480 -> "large"
+                        height >= 360 -> "medium"
+                        height >= 240 -> "small"
+                        else -> "tiny"
+                    }
+                    val existing = byCode[code]
+                    if (existing == null || bandwidth > existing.bandwidth) {
+                        byCode[code] = HlsVariant(code, resolvedUrl, height, bandwidth)
+                    }
+                }
+                i = j
+            }
+            i++
+        }
+        return byCode.values.sortedByDescending { it.height }
+    }
+
+    private fun prepareNativePlayer(stream: ResolvedStream, overrideUrl: String) {
+        runOnMain {
+            releaseMediaPlayerOnly()
+            try {
+                val mp = MediaPlayer().apply {
+                    setAudioAttributes(playbackAudioAttributes)
+                    isLooping = this@PhantomPlayerController.isLooping
+                    setOnVideoSizeChangedListener(videoSizeListener)
+
+                    setOnBufferingUpdateListener { _, percent ->
+                        bufferedFraction = (percent.coerceIn(0, 100)) / 100f
+                    }
+
+                    setOnInfoListener { _, what, _ ->
+                        when (what) {
+                            MediaPlayer.MEDIA_INFO_BUFFERING_START -> {
+                                if (isPlayingIntended) {
+                                    bridge?.onStateChangeCallback?.invoke(3)
+                                }
+                                true
+                            }
+                            MediaPlayer.MEDIA_INFO_BUFFERING_END -> {
+                                if (isPlayingIntended && isPrepared) {
+                                    bridge?.onStateChangeCallback?.invoke(1)
+                                }
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+
+                    setOnPreparedListener { player ->
+                        if (isReleased || stream.videoId != currentVideoId) {
+                            runCatching { player.release() }
+                            return@setOnPreparedListener
+                        }
+                        isPrepared = true
+                        isPreparingOrResolving = false
+
+                        val durMs = try { player.duration } catch (_: Exception) { -1 }
+                        if (durMs > 0) {
+                            knownDurationSec = durMs / 1000f
+                        }
+
+                        val pw = try { player.videoWidth } catch (_: Exception) { 0 }
+                        val ph = try { player.videoHeight } catch (_: Exception) { 0 }
+                        if (pw > 0 && ph > 0) {
+                            this@PhantomPlayerController.videoWidth = pw
+                            this@PhantomPlayerController.videoHeight = ph
+                            surfaceContainer?.setVideoSize(pw, ph)
+                        }
+
+                        applyScalingModeInternal(player)
+                        applyDisplaySurface()
+                        applyPlaybackRateInternal(player, playbackRate)
+
+                        val startMs = (pendingStartSec * 1000f).toInt()
+                        if (startMs > 500 && !stream.isLive) {
+                            try {
+                                player.seekTo(startMs)
+                            } catch (_: Exception) {
+                            }
+                        }
+
+                        if (stream.isLive) {
+                            bridge?.onQualityChangeCallback?.invoke(selectedLiveQuality, liveVariantOrder)
+                        } else {
+                            bridge?.onQualityChangeCallback?.invoke("medium", NATIVE_VOD_QUALITIES)
+                        }
+                        bridge?.onCaptionsAvailableCallback?.invoke(false)
+
+                        if (isPlayingIntended) {
+                            startPlaybackWithAudioFocus(player)
+                        } else {
+                            bridge?.onStateChangeCallback?.invoke(2) // PAUSED
+                        }
+                    }
+
+                    setOnSeekCompleteListener {
+                        emitTimeSnapshot()
+                    }
+
+                    setOnCompletionListener {
+                        if (this@PhantomPlayerController.isLooping) {
+                            return@setOnCompletionListener
+                        }
+                        stopTimeTicker()
+                        isPlayingIntended = false
+                        resumeOnFocusGain = false
+                        abandonAudioFocus()
+                        emitTimeSnapshot()
+                        bridge?.onStateChangeCallback?.invoke(0) // ENDED
+                    }
+
+                    setOnErrorListener { _, what, extra ->
+                        Log.w(TAG, "MediaPlayer error vid=$currentVideoId what=$what extra=$extra")
+                        // If a specific live variant fails, fall back cleanly to master HLS playlist first
+                        if (stream.isLive && selectedLiveQuality != "hls" && !isReleased) {
+                            Log.w(TAG, "Live variant $selectedLiveQuality failed; falling back to master HLS")
+                            selectedLiveQuality = "hls"
+                            isPrepared = false
+                            isPreparingOrResolving = true
+                            bridge?.onQualityChangeCallback?.invoke("hls", liveVariantOrder)
+                            bridge?.onStateChangeCallback?.invoke(3)
+                            prepareNativePlayer(stream, overrideUrl = stream.url)
+                            return@setOnErrorListener true
+                        }
+                        if (!hasRetriedRefresh && !isReleased && currentVideoId == stream.videoId) {
+                            hasRetriedRefresh = true
+                            val resumeSec = currentPosOrLast()
+                            pendingStartSec = resumeSec
+                            isPrepared = false
+                            isPreparingOrResolving = true
+                            OracleStreamResolver.invalidate(stream.videoId)
+                            bridge?.onStateChangeCallback?.invoke(3)
+                            resolveAndPrepare(stream.videoId, forceRefresh = true)
+                            true
+                        } else {
+                            stopTimeTicker()
+                            isPrepared = false
+                            isPreparingOrResolving = false
+                            isPlayingIntended = false
+                            resumeOnFocusGain = false
+                            abandonAudioFocus()
+                            bridge?.onErrorCallback?.invoke(5)
+                            true
+                        }
+                    }
+
+                    setDataSource(appContext, Uri.parse(overrideUrl), stream.headers)
+                }
+                mediaPlayer = mp
+                applyDisplaySurface()
+                mp.prepareAsync()
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to prepare MediaPlayer for ${stream.videoId}", e)
+                isPrepared = false
+                isPreparingOrResolving = false
+                isPlayingIntended = false
+                abandonAudioFocus()
+                bridge?.onErrorCallback?.invoke(5)
+            }
+        }
+    }
+
+    private fun startPlaybackWithAudioFocus(mp: MediaPlayer) {
+        val focusResult = requestAudioFocus()
+        when (focusResult) {
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> {
+                cancelDuckRestore()
+                isDucked = false
+                resumeOnFocusGain = false
+                isPausedByTransientFocus = false
+                cancelAudioFade()
+                try {
+                    if (!mp.isPlaying) {
+                        applyEffectiveVolume(0f)
+                        mp.start()
+                        startVolumeFade(1f, FADE_IN_DURATION_MS)
+                    } else {
+                        startVolumeFade(1f, 250L)
+                    }
+                    startTimeTicker()
+                    emitTimeSnapshot()
+                    bridge?.onStateChangeCallback?.invoke(1) // PLAYING
+                } catch (_: Exception) {
+                }
+            }
+            AudioManager.AUDIOFOCUS_REQUEST_DELAYED -> {
+                resumeOnFocusGain = true
+                isPausedByTransientFocus = true
+                bridge?.onStateChangeCallback?.invoke(2) // PAUSED until call/focus finishes
+            }
+            else -> {
+                isPlayingIntended = false
+                resumeOnFocusGain = false
+                isPausedByTransientFocus = false
+                bridge?.onStateChangeCallback?.invoke(2)
+            }
+        }
+    }
+
+    // =====================================================
+    // PLAYBACK CONTROLS
+    // =====================================================
+
     fun play() {
-        setIdleSuspended(false)
-        setBackgroundPriorityProtected(true)
-        evaluateJs("window.playVideo();")
+        runOnMain {
+            isPlayingIntended = true
+            resumeOnFocusGain = false
+            val mp = mediaPlayer
+            if (mp == null || (!isPrepared && !isPreparingOrResolving)) {
+                if (currentVideoId.isNotBlank()) {
+                    loadVideo(currentVideoId, lastPositionSec)
+                }
+                return@runOnMain
+            }
+            if (!isPrepared) {
+                bridge?.onStateChangeCallback?.invoke(3)
+                return@runOnMain
+            }
+            startPlaybackWithAudioFocus(mp)
+        }
     }
 
     fun pause() {
-        evaluateJs("window.pauseVideo(false);")
+        runOnMain {
+            cancelDuckRestore()
+            resumeOnFocusGain = false
+            isPausedByTransientFocus = false
+            pauseInternal(immediate = false, abandonFocus = true)
+        }
     }
 
     fun pauseImmediate() {
-        evaluateJs("window.pauseVideo(true);")
+        runOnMain {
+            cancelDuckRestore()
+            resumeOnFocusGain = false
+            isPausedByTransientFocus = false
+            pauseInternal(immediate = true, abandonFocus = true)
+        }
+    }
+
+    private fun pauseInternal(immediate: Boolean, abandonFocus: Boolean) {
+        isPlayingIntended = false
+        cancelAudioFade()
+        stopTimeTicker()
+        val mp = mediaPlayer
+        if (mp == null || !isPrepared) {
+            if (abandonFocus) abandonAudioFocus()
+            bridge?.onStateChangeCallback?.invoke(2)
+            return
+        }
+        try {
+            if (!immediate && mp.isPlaying && currentFadeVolume > 0.05f) {
+                startVolumeFade(0f, FADE_OUT_DURATION_MS) {
+                    if (!isPlayingIntended) {
+                        try {
+                            if (mp.isPlaying) mp.pause()
+                        } catch (_: Exception) {
+                        }
+                        if (abandonFocus) abandonAudioFocus()
+                        emitTimeSnapshot()
+                        bridge?.onStateChangeCallback?.invoke(2)
+                    }
+                }
+            } else {
+                if (mp.isPlaying) mp.pause()
+                applyEffectiveVolume(0f)
+                if (abandonFocus) abandonAudioFocus()
+                emitTimeSnapshot()
+                bridge?.onStateChangeCallback?.invoke(2)
+            }
+        } catch (_: Exception) {
+            if (abandonFocus) abandonAudioFocus()
+        }
     }
 
     fun setFadeVolume(ratio: Float) {
-        val clamped = ratio.coerceIn(0f, 1f)
-        evaluateJs("if (window.setFadeVolume) window.setFadeVolume($clamped);")
+        runOnMain {
+            sleepFadeFactor = ratio.coerceIn(0f, 1f)
+            applyEffectiveVolume(currentFadeVolume)
+        }
     }
 
     fun seekTo(seconds: Float) {
-        setIdleSuspended(false)
-        evaluateJs("window.seekTo($seconds);")
-    }
-
-    fun setPlaybackRate(rate: Float) {
-        evaluateJs("window.setPlaybackRate($rate);")
-    }
-
-    fun setLoop(loop: Boolean) {
-        evaluateJs("window.setLoop($loop);")
-    }
-
-    fun setPlaybackQuality(quality: String) {
-        evaluateJs("window.setPlaybackQuality('${escapeJsArg(quality)}');")
-    }
-
-    fun setCaptionsEnabled(enabled: Boolean, languageCode: String = "id") {
-        evaluateJs("if (window.setCaptionsEnabled) window.setCaptionsEnabled($enabled, '${escapeJsArg(languageCode)}');")
-    }
-
-    fun setAudioOnly(enabled: Boolean) {
-        setPhysicalViewportCollapsed(enabled)
-        evaluateJs("if (window.setAudioOnly) window.setAudioOnly($enabled);")
-    }
-
-    fun setVideoSurfaceActive(active: Boolean, restoreQuality: String = "auto") {
-        setPhysicalViewportCollapsed(!active)
-        evaluateJs("if (window.setVideoSurfaceActive) window.setVideoSurfaceActive($active, '${escapeJsArg(restoreQuality)}');")
-    }
-
-    fun requestStoryboard() {
-        evaluateJs("if (window.requestStoryboard) window.requestStoryboard();")
-    }
-
-    private fun escapeJsArg(value: String): String {
-        val sb = StringBuilder(value.length + 4)
-        for (ch in value) {
-            when (ch) {
-                '\\' -> sb.append("\\\\")
-                '\'' -> sb.append("\\'")
-                '"' -> sb.append("\\\"")
-                '\n' -> sb.append("\\n")
-                '\r' -> sb.append("\\r")
-                '\t' -> sb.append("\\t")
-                '<' -> sb.append("\\u003C")
-                '>' -> sb.append("\\u003E")
-                else -> sb.append(ch)
-            }
-        }
-        return sb.toString()
-    }
-
-    private fun evaluateJs(script: String) {
-        val target = webView ?: return
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            target.evaluateJavascript(script, null)
-        } else {
-            target.post { target.evaluateJavascript(script, null) }
-        }
-    }
-
-    fun release() {
-        webView?.apply {
+        runOnMain {
+            val safeSec = seconds.coerceAtLeast(0f)
+            lastPositionSec = safeSec
+            pendingStartSec = safeSec
+            val mp = mediaPlayer ?: return@runOnMain
+            if (!isPrepared || activeStream?.isLive == true) return@runOnMain
             try {
-                (parent as? ViewGroup)?.removeView(this)
-                stopLoading()
-                clearHistory()
-                clearCache(false)
-                loadUrl("about:blank")
-                removeAllViews()
-                destroy()
+                val targetMs = (safeSec * 1000f).toLong().coerceAtLeast(0L)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    mp.seekTo(targetMs, MediaPlayer.SEEK_CLOSEST_SYNC)
+                } else {
+                    mp.seekTo(targetMs.toInt())
+                }
+                emitTimeSnapshot()
             } catch (_: Exception) {
             }
         }
-        webView = null
-        isReady = false
-        pendingVideoId = null
-        isSurfaceCollapsed = false
-        PhantomRenderEngine.isBackgroundMode = false
-        com.phantom.tube.core.util.PhantomMemoryOptimizer.trimNow(
-            context = appContext,
-            aggressiveGraphicsPurge = true
-        )
+    }
+
+    fun setPlaybackRate(rate: Float) {
+        runOnMain {
+            playbackRate = rate.coerceIn(0.25f, 2.0f)
+            mediaPlayer?.let { mp ->
+                if (isPrepared) {
+                    applyPlaybackRateInternal(mp, playbackRate)
+                }
+            }
+        }
+    }
+
+    private fun applyPlaybackRateInternal(mp: MediaPlayer, rate: Float) {
+        try {
+            val params: PlaybackParams = mp.playbackParams
+            params.speed = rate
+            mp.playbackParams = params
+            if (!isPlayingIntended && mp.isPlaying) {
+                mp.pause()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun setLoop(loop: Boolean) {
+        isLooping = loop
+        try {
+            mediaPlayer?.isLooping = loop
+        } catch (_: Exception) {
+        }
+    }
+
+    fun setPlaybackQuality(quality: String) {
+        runOnMain {
+            val stream = activeStream ?: return@runOnMain
+            if (!stream.isLive) {
+                // VOD is strictly fixed to native 360p (itag=18)
+                return@runOnMain
+            }
+            val targetCode = if (quality.equals("auto", true) || quality.equals("hls", true)) {
+                "hls"
+            } else {
+                quality.lowercase()
+            }
+            val targetUrl = if (targetCode == "hls") {
+                stream.url
+            } else {
+                liveVariants[targetCode]?.url ?: return@runOnMain
+            }
+            if (targetCode == selectedLiveQuality && isPrepared) return@runOnMain
+            selectedLiveQuality = targetCode
+            isPrepared = false
+            isPreparingOrResolving = true
+            isPlayingIntended = true
+            bridge?.onQualityChangeCallback?.invoke(selectedLiveQuality, liveVariantOrder)
+            bridge?.onStateChangeCallback?.invoke(3)
+            prepareNativePlayer(stream, overrideUrl = targetUrl)
+        }
+    }
+
+    @Suppress("UNUSED_PARAMETER")
+    fun setCaptionsEnabled(enabled: Boolean, languageCode: String = "id") {
+        // Not used in direct native MP4/HLS mode.
+    }
+
+    fun setAudioOnly(enabled: Boolean) {
+        isAudioOnlyMode = enabled
+        runOnMain { applyDisplaySurface() }
+    }
+
+    @Suppress("UNUSED_PARAMETER")
+    fun setVideoSurfaceActive(active: Boolean, restoreQuality: String = "medium") {
+        isSurfaceWanted = active
+        runOnMain { applyDisplaySurface() }
+    }
+
+    fun requestStoryboard() {
+        // Storyboard is unavailable without persistent embed player response.
+    }
+
+    private fun applyEffectiveVolume(vol01: Float) {
+        currentFadeVolume = vol01.coerceIn(0f, 1f)
+        val duckFactor = if (isDucked) DUCK_VOLUME else 1f
+        val eff = (currentFadeVolume * sleepFadeFactor * duckFactor).coerceIn(0f, 1f)
+        try {
+            mediaPlayer?.setVolume(eff, eff)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun cancelAudioFade() {
+        fadeSeq++
+        fadeRunnable?.let { mainHandler.removeCallbacks(it) }
+        fadeRunnable = null
+    }
+
+    private fun startVolumeFade(target: Float, durationMs: Long, onComplete: (() -> Unit)? = null) {
+        cancelAudioFade()
+        val seq = fadeSeq
+        val clampedTarget = target.coerceIn(0f, 1f)
+        val startVol = currentFadeVolume
+        if (kotlin.math.abs(clampedTarget - startVol) < 0.02f || durationMs <= 0L) {
+            applyEffectiveVolume(clampedTarget)
+            onComplete?.invoke()
+            return
+        }
+        val startTs = SystemClock.elapsedRealtime()
+        val isFadeIn = clampedTarget > startVol
+        val step = object : Runnable {
+            override fun run() {
+                if (seq != fadeSeq || isReleased) return
+                val elapsed = (SystemClock.elapsedRealtime() - startTs).toFloat()
+                val t = (elapsed / durationMs.toFloat()).coerceIn(0f, 1f)
+                val eased = if (isFadeIn) t * t else 1f - (1f - t).pow(1.5f)
+                applyEffectiveVolume(startVol + (clampedTarget - startVol) * eased)
+                if (t >= 1f) {
+                    fadeRunnable = null
+                    applyEffectiveVolume(clampedTarget)
+                    onComplete?.invoke()
+                } else {
+                    mainHandler.postDelayed(this, 30L)
+                }
+            }
+        }
+        fadeRunnable = step
+        mainHandler.post(step)
+    }
+
+    private fun currentPosOrLast(): Float {
+        val mp = mediaPlayer ?: return lastPositionSec
+        return if (isPrepared) {
+            try {
+                (mp.currentPosition / 1000f).coerceAtLeast(0f).also { lastPositionSec = it }
+            } catch (_: Exception) {
+                lastPositionSec
+            }
+        } else {
+            lastPositionSec
+        }
+    }
+
+    private fun emitTimeSnapshot() {
+        if (isReleased) return
+        val cur = currentPosOrLast()
+        val dur = if (isPrepared && activeStream?.isLive != true) {
+            try {
+                val d = mediaPlayer?.duration ?: -1
+                if (d > 0) (d / 1000f).also { knownDurationSec = it } else knownDurationSec
+            } catch (_: Exception) {
+                knownDurationSec
+            }
+        } else {
+            knownDurationSec
+        }
+        bridge?.onTimeUpdateCallback?.invoke(currentVideoId, cur, dur, bufferedFraction)
+    }
+
+    private fun startTimeTicker() {
+        stopTimeTicker()
+        val r = object : Runnable {
+            override fun run() {
+                if (isReleased || !isPrepared || !isPlayingIntended) return
+                emitTimeSnapshot()
+                val intervalMs = when {
+                    isBackgroundMode && keepSponsorTick -> 2500L
+                    isBackgroundMode -> 5000L
+                    else -> 500L
+                }
+                mainHandler.postDelayed(this, intervalMs)
+            }
+        }
+        tickerRunnable = r
+        mainHandler.post(r)
+    }
+
+    private fun stopTimeTicker() {
+        tickerRunnable?.let { mainHandler.removeCallbacks(it) }
+        tickerRunnable = null
+    }
+
+    private fun releaseMediaPlayerOnly() {
+        try {
+            mediaPlayer?.setDisplay(null)
+        } catch (_: Exception) {
+        }
+        try {
+            mediaPlayer?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            mediaPlayer?.reset()
+        } catch (_: Exception) {
+        }
+        try {
+            mediaPlayer?.release()
+        } catch (_: Exception) {
+        }
+        mediaPlayer = null
+    }
+
+    fun release() {
+        runOnMain {
+            isReleased = true
+            isPlayingIntended = false
+            resumeOnFocusGain = false
+            isPausedByTransientFocus = false
+            isPrepared = false
+            isPreparingOrResolving = false
+            cancelDuckRestore()
+            cancelAudioFade()
+            stopTimeTicker()
+            abandonAudioFocus()
+            OracleStreamResolver.cancelAndKill(appContext)
+            releaseMediaPlayerOnly()
+            surfaceHolder = null
+            surfaceView = null
+            surfaceContainer = null
+            readyNotified = false
+            bridge = null
+        }
+    }
+
+    companion object {
+        private const val TAG = "PhantomNativePlayer"
+        private const val FADE_IN_DURATION_MS = 1200L
+        private const val FADE_OUT_DURATION_MS = 360L
+        private const val DUCK_VOLUME = 0.25f
+        private const val DUCK_SAFETY_RESTORE_MS = 2200L
+        private val NATIVE_VOD_QUALITIES = listOf("medium")
+        private val NATIVE_LIVE_QUALITIES = listOf("hls")
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
+/**
+ * Custom [FrameLayout] that deterministically sizes and centers its [SurfaceView] child
+ * directly inside [onMeasure] and [onLayout].
+ *
+ * Eliminates stale layout-param races during portrait/landscape rotation, fullscreen toggles,
+ * PiP transitions, floating mini-player resizing, and Audio-Only collapse/expand.
+ */
+internal class VideoAspectContainer(context: Context) : FrameLayout(context) {
+    private var videoWidth: Int = 0
+    private var videoHeight: Int = 0
+    private var zoomToFill: Boolean = false
+
+    fun setVideoSize(width: Int, height: Int) {
+        val safeW = width.coerceAtLeast(0)
+        val safeH = height.coerceAtLeast(0)
+        if (safeW == videoWidth && safeH == videoHeight) return
+        videoWidth = safeW
+        videoHeight = safeH
+        requestLayout()
+        invalidate()
+    }
+
+    fun setZoomToFill(fill: Boolean) {
+        if (zoomToFill == fill) return
+        zoomToFill = fill
+        requestLayout()
+        invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val maxW = MeasureSpec.getSize(widthMeasureSpec)
+        val maxH = MeasureSpec.getSize(heightMeasureSpec)
+        setMeasuredDimension(maxW, maxH)
+
+        if (childCount == 0) return
+        val child = getChildAt(0)
+        if (child.visibility == View.GONE || maxW <= 0 || maxH <= 0) {
+            child.measure(
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY)
+            )
+            return
+        }
+
+        val (targetW, targetH) = if (zoomToFill || videoWidth <= 0 || videoHeight <= 0) {
+            maxW to maxH
+        } else {
+            val videoRatio = videoWidth.toFloat() / videoHeight.toFloat()
+            val containerRatio = maxW.toFloat() / maxH.toFloat()
+            if (videoRatio > containerRatio) {
+                maxW to (maxW / videoRatio).roundToInt().coerceIn(1, maxH)
+            } else {
+                (maxH * videoRatio).roundToInt().coerceIn(1, maxW) to maxH
+            }
+        }
+
+        child.measure(
+            MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)
+        )
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        if (childCount == 0) return
+        val child = getChildAt(0)
+        val parentW = right - left
+        val parentH = bottom - top
+        if (child.visibility == View.GONE || parentW <= 0 || parentH <= 0) {
+            child.layout(0, 0, 0, 0)
+            return
+        }
+        val cw = child.measuredWidth.coerceIn(0, parentW)
+        val ch = child.measuredHeight.coerceIn(0, parentH)
+        val childLeft = (parentW - cw) / 2
+        val childTop = (parentH - ch) / 2
+        child.layout(childLeft, childTop, childLeft + cw, childTop + ch)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w != oldw || h != oldh) {
+            post { requestLayout() }
+        }
+    }
+}
+
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun PhantomGhostSurface(
     videoId: String,
@@ -334,265 +1123,56 @@ fun PhantomGhostSurface(
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
-            PhantomBackgroundWebView(ctx).apply {
+            val container = VideoAspectContainer(ctx).apply {
                 setBackgroundColor(Color.BLACK)
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
-
-                settings.apply {
-                    javaScriptEnabled = true
-                    domStorageEnabled = true
-                    databaseEnabled = false
-                    mediaPlaybackRequiresUserGesture = false
-                    cacheMode = WebSettings.LOAD_DEFAULT
-                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                    allowFileAccess = false
-                    allowContentAccess = false
-                    offscreenPreRaster = false
-                    setSupportZoom(false)
-                    builtInZoomControls = false
-                    displayZoomControls = false
-                    setGeolocationEnabled(false)
-                    setNeedInitialFocus(false)
-                    textZoom = 100
-                    layoutAlgorithm = WebSettings.LayoutAlgorithm.NORMAL
-                    useWideViewPort = false
-                    loadWithOverviewMode = false
-                    setSupportMultipleWindows(false)
-
-                    // Clean device WebView User-Agent while preserving native OS and Chromium versions
-                    userAgentString = PhantomConfig.buildCleanWebViewUserAgent(userAgentString)
-                }
-
-                webChromeClient = WebChromeClient()
-
-                webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(
-                        view: WebView,
-                        request: WebResourceRequest
-                    ): Boolean {
-                        val uri = request.url ?: return true
-                        val scheme = uri.scheme?.lowercase() ?: ""
-                        if (uri.toString() == "about:blank") return false
-                        if (scheme != "https") return true
-                        val host = uri.host?.lowercase() ?: return true
-                        val isAllowedHost = host == "appassets.androidplatform.net" ||
-                            host == "youtube.com" ||
-                            host.endsWith(".youtube.com") ||
-                            host == "youtube-nocookie.com" ||
-                            host.endsWith(".youtube-nocookie.com") ||
-                            host == "youtu.be" ||
-                            host.endsWith(".googlevideo.com") ||
-                            host == "accounts.google.com" ||
-                            host == "www.google.com"
-                        return !isAllowedHost
-                    }
-
-                    override fun shouldInterceptRequest(
-                        view: WebView,
-                        request: WebResourceRequest
-                    ): WebResourceResponse? {
-                        val cleanResp = PhantomRenderEngine.intercept(request)
-                        if (cleanResp != null) return cleanResp
-
-                        return super.shouldInterceptRequest(view, request)
-                    }
-
-                    override fun onRenderProcessGone(
-                        view: WebView?,
-                        detail: android.webkit.RenderProcessGoneDetail?
-                    ): Boolean {
-                        android.util.Log.w(
-                            "PhantomPlayerView",
-                            "WebView renderer gone (didCrash=${detail?.didCrash()}, priority=${detail?.rendererPriorityAtExit()})"
-                        )
-                        controller.onRendererGone()
-                        bridge.onErrorCallback(5)
-                        return true
-                    }
-                }
-
-                addJavascriptInterface(bridge, "PhantomBridge")
-                controller.attachWebView(this)
-
-                // Load with official HTTPS domain via in-memory virtual origin
-                val startInt = startSeconds.toInt()
-                val origin = PhantomConfig.getOrigin()
-                loadUrl("$origin/engine/render?v=${Uri.encode(videoId)}&start=$startInt")
             }
+            val surfaceView = SurfaceView(ctx).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+                holder.addCallback(object : SurfaceHolder.Callback {
+                    override fun surfaceCreated(holder: SurfaceHolder) {
+                        controller.attachSurface(container, this@apply, holder)
+                    }
+
+                    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                        controller.attachSurface(container, this@apply, holder)
+                    }
+
+                    override fun surfaceDestroyed(holder: SurfaceHolder) {
+                        controller.detachSurface(holder)
+                    }
+                })
+            }
+            container.addView(surfaceView)
+            controller.attachBridge(bridge)
+            container
         },
-        update = { /* controller maintains internal state */ }
+        update = { container ->
+            controller.attachBridge(bridge)
+            container.requestLayout()
+        }
     )
 }
 
+/**
+ * Retained lightweight facade so existing app-level cache/init call sites remain binary-compatible.
+ */
 object PhantomRenderEngine {
-    private var customHttpClient: PhantomHttpClient? = null
-    private val EMPTY_BYTES = ByteArray(0)
-    private val NO_CONTENT_HEADERS = mapOf(
-        "Access-Control-Allow-Origin" to "*",
-        "Cache-Control" to "no-store"
-    )
-
-    fun init(client: PhantomHttpClient) {
-        customHttpClient = client
-    }
-
-    private val defaultHttpClient by lazy {
-        PhantomHttpClient.Builder()
-            .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(false)
-            .build()
-    }
-
-    private val httpClient: PhantomHttpClient
-        get() = customHttpClient ?: defaultHttpClient
-
-    private const val MAX_CSS_CACHE_ENTRIES = 8
-    private val cssCache = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
-
     @Volatile
     var isBackgroundMode: Boolean = false
 
-    fun clearCache() {
-        cssCache.clear()
+    @Suppress("UNUSED_PARAMETER")
+    fun init(client: PhantomHttpClient) {
+        // Native MediaPlayer + ephemeral :oracle do not require persistent in-process WebView engine
     }
 
-    val CSS_RULES: String get() = PlayerWebAssets.getCssRules()
-
-
-    fun intercept(request: WebResourceRequest): WebResourceResponse? {
-        val url = request.url.toString()
-        val reqType = PhantomConfig.classifyRequestUrl(url, isBackgroundMode)
-        if (reqType == 0) return null
-
-        if (reqType == 4) {
-            return WebResourceResponse(
-                "text/plain",
-                "utf-8",
-                204,
-                "No Content",
-                NO_CONTENT_HEADERS,
-                java.io.ByteArrayInputStream(EMPTY_BYTES)
-            )
-        }
-
-        if (request.method != "GET") return null
-
-        if (reqType == 1) {
-            val html = PlayerWebAssets.getHtml()
-            val bytes = html.toByteArray(Charsets.UTF_8)
-            val headers = mapOf(
-                "Content-Type" to "text/html; charset=utf-8",
-                "Access-Control-Allow-Origin" to "*",
-                "Cache-Control" to "no-store, no-cache, must-revalidate"
-            )
-            return WebResourceResponse("text/html", "utf-8", 200, "OK", headers, java.io.ByteArrayInputStream(bytes))
-        }
-
-        val isEmbedHtml = (reqType == 2)
-        val isPlayerCss = (reqType == 3)
-
-        try {
-            if (isPlayerCss) {
-                val cached = cssCache[url]
-                if (cached != null) {
-                    val headers = mapOf(
-                        "Content-Type" to "text/css; charset=utf-8",
-                        "Access-Control-Allow-Origin" to "*"
-                    )
-                    return WebResourceResponse("text/css", "utf-8", 200, "OK", headers, java.io.ByteArrayInputStream(cached))
-                }
-            }
-
-            val reqBuilder = HttpRequest.Builder()
-                .url(url)
-            if (isEmbedHtml) {
-                reqBuilder.cacheControl(HttpCacheControl.FORCE_NETWORK)
-            }
-            for ((k, v) in request.requestHeaders) {
-                // Strip Accept-Encoding and conditional cache headers so YouTube always returns 200 OK body
-                val lower = k.lowercase()
-                if (lower != "accept-encoding" &&
-                    lower != "if-none-match" &&
-                    lower != "if-modified-since" &&
-                    lower != "cache-control" &&
-                    lower != "pragma"
-                ) {
-                    reqBuilder.header(k, v)
-                }
-            }
-
-            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-
-                if (isPlayerCss) {
-                    val rawCss = resp.body?.string() ?: ""
-                    val modifiedCss = rawCss + "\n\n/* Phantom Clean Engine */\n" + CSS_RULES
-                    val bytes = modifiedCss.toByteArray(Charsets.UTF_8)
-                    if (cssCache.size >= MAX_CSS_CACHE_ENTRIES) {
-                        cssCache.clear()
-                    }
-                    cssCache[url] = bytes
-                    val headers = mapOf(
-                        "Content-Type" to "text/css; charset=utf-8",
-                        "Access-Control-Allow-Origin" to "*"
-                    )
-                    return WebResourceResponse("text/css", "utf-8", 200, "OK", headers, java.io.ByteArrayInputStream(bytes))
-                }
-
-                if (isEmbedHtml) {
-                    val rawHtml = resp.body?.string() ?: ""
-                    val styleNonceMatch = Regex("""<style[^>]*nonce=["']([^"']+)["']""").find(rawHtml)
-                        ?: Regex("""nonce=["']([^"']+)["']""").find(rawHtml)
-                    val styleNonce = styleNonceMatch?.groupValues?.get(1) ?: ""
-                    val styleNonceAttr = if (styleNonce.isNotEmpty()) " nonce=\"$styleNonce\"" else ""
-
-                    val scriptNonceMatch = Regex("""<script[^>]*nonce=["']([^"']+)["']""").find(rawHtml)
-                        ?: Regex("""nonce=["']([^"']+)["']""").find(rawHtml)
-                    val scriptNonce = scriptNonceMatch?.groupValues?.get(1) ?: ""
-                    val scriptNonceAttr = if (scriptNonce.isNotEmpty()) " nonce=\"$scriptNonce\"" else ""
-
-                    val styleToInject = "<style id=\"phantom-clean-engine\"$styleNonceAttr>$CSS_RULES</style>"
-                    val scriptBody = PlayerWebAssets.getCleanEngineScript()
-                    val scriptToInject = "<script id=\"phantom-clean-script\"$scriptNonceAttr>$scriptBody</script>"
-
-                    val payload = styleToInject + scriptToInject
-                    val headOpenMatch = Regex("<head[^>]*>", RegexOption.IGNORE_CASE).find(rawHtml)
-                    val modifiedHtml = when {
-                        headOpenMatch != null ->
-                            rawHtml.replaceRange(headOpenMatch.range, "${headOpenMatch.value}$payload")
-                        rawHtml.contains("</head>") -> rawHtml.replace("</head>", "$payload</head>")
-                        rawHtml.contains("<body") -> rawHtml.replace("<body", "$payload<body")
-                        else -> payload + rawHtml
-                    }
-
-                    val bytes = modifiedHtml.toByteArray(Charsets.UTF_8)
-                    val headers = mutableMapOf<String, String>()
-                    for ((k, v) in resp.headers) {
-                        val lower = k.lowercase()
-                        // Strip CSP and encoding headers so injected styles and scripts run unhindered
-                        if (lower != "content-encoding" &&
-                            lower != "content-length" &&
-                            !lower.contains("content-security-policy") &&
-                            !lower.contains("x-content-security-policy") &&
-                            !lower.contains("x-webkit-csp")
-                        ) {
-                            headers[k] = v
-                        }
-                    }
-                    headers["Content-Type"] = "text/html; charset=utf-8"
-                    headers["Access-Control-Allow-Origin"] = "*"
-                    return WebResourceResponse("text/html", "utf-8", 200, "OK", headers, java.io.ByteArrayInputStream(bytes))
-                }
-            }
-        } catch (e: Exception) {
-            android.util.Log.e("PhantomCleanEngine", "Intercept error for $url", e)
-        }
-
-        return null
+    fun clearCache() {
+        OracleStreamResolver.clearCache()
     }
 }

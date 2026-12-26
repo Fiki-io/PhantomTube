@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.phantom.tube"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.phantom.tube"
@@ -23,7 +23,12 @@ android {
 
     signingConfigs {
         create("debugConfig") {
-            storeFile = file("${rootDir}/debug.keystore")
+            val rootDebugKs = file("${rootDir}/debug.keystore")
+            storeFile = if (rootDebugKs.exists()) {
+                rootDebugKs
+            } else {
+                file("${System.getProperty("user.home")}/.android/debug.keystore")
+            }
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"

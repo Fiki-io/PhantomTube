@@ -368,7 +368,8 @@ class PhantomMediaService : Service() {
         playing: Boolean,
         currentPositionMs: Long = -1L,
         forceNotify: Boolean = false,
-        isBuffering: Boolean = false
+        isBuffering: Boolean = false,
+        keepForegroundForFocusResume: Boolean = false
     ) {
         val keepSessionActive = playing || isBuffering
         if (isBuffering && isPlaying && !networkConnectivityObserver.isConnected()) {
@@ -434,7 +435,7 @@ class PhantomMediaService : Service() {
             notificationManager?.notify(NOTIFICATION_ID, buildNotification())
         }
 
-        if (!keepSessionActive) {
+        if (!keepSessionActive && !keepForegroundForFocusResume) {
             demoteForegroundIfActive()
             scheduleIdleStopTimer()
         }

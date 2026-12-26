@@ -697,6 +697,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        if (!isInPipMode) {
+            com.phantom.tube.core.util.PhantomMemoryOptimizer.trimNow(
+                context = this,
+                aggressiveGraphicsPurge = true
+            )
+        }
+    }
+
     override fun onPictureInPictureModeChanged(
         isInPictureInPictureMode: Boolean,
         newConfig: Configuration

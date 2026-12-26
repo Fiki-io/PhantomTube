@@ -78,56 +78,46 @@ data class VideoQualityOption(
 )
 
 val ALL_STANDARD_QUALITIES = listOf(
-    VideoQualityOption("auto", "Auto", "Adaptive"),
-    VideoQualityOption("highres", "Highest", "Max"),
-    VideoQualityOption("hd2160", "2160p", "4K UHD"),
+    VideoQualityOption("medium", "360p", null)
+)
+
+private val LIVE_HLS_QUALITY_PRESETS = listOf(
+    VideoQualityOption("hls", "Auto (HLS)", "Live"),
+    VideoQualityOption("hd2160", "2160p", "4K"),
     VideoQualityOption("hd1440", "1440p", "QHD"),
     VideoQualityOption("hd1080", "1080p", "Full HD"),
     VideoQualityOption("hd720", "720p", "HD"),
     VideoQualityOption("large", "480p", null),
     VideoQualityOption("medium", "360p", null),
     VideoQualityOption("small", "240p", null),
-    VideoQualityOption("tiny", "144p", "Saver")
+    VideoQualityOption("tiny", "144p", null)
 )
 
 @Composable
 fun getLocalizedQualityLabel(code: String): String {
     return when (code.lowercase()) {
-        "auto" -> stringResource(R.string.settings_quality_auto)
-        "highres" -> stringResource(R.string.settings_quality_highest)
-        "tiny" -> stringResource(R.string.settings_quality_saver)
-        else -> ALL_STANDARD_QUALITIES.firstOrNull { it.code.equals(code, ignoreCase = true) }?.label
-            ?: code.uppercase()
+        "hls" -> "Auto (HLS)"
+        "hd2160" -> "2160p"
+        "hd1440" -> "1440p"
+        "hd1080" -> "1080p"
+        "hd720" -> "720p"
+        "large" -> "480p"
+        "medium" -> "360p"
+        "small" -> "240p"
+        "tiny" -> "144p"
+        else -> "360p"
     }
 }
 
 @Composable
 internal fun buildQualityOptionList(availableQualities: List<String>): List<VideoQualityOption> {
-    val autoLabel = stringResource(R.string.settings_quality_auto)
-    val highestLabel = stringResource(R.string.settings_quality_highest)
-    val saverLabel = stringResource(R.string.settings_quality_saver)
-    val adaptiveBadge = stringResource(R.string.settings_quality_badge_adaptive)
-    val maxBadge = stringResource(R.string.settings_quality_badge_max)
-    val saverBadge = stringResource(R.string.settings_quality_badge_saver)
-
-    val allPresets = listOf(
-        VideoQualityOption("auto", autoLabel, adaptiveBadge),
-        VideoQualityOption("highres", highestLabel, maxBadge),
-        VideoQualityOption("hd2160", "2160p", "4K UHD"),
-        VideoQualityOption("hd1440", "1440p", "QHD"),
-        VideoQualityOption("hd1080", "1080p", "Full HD"),
-        VideoQualityOption("hd720", "720p", "HD"),
-        VideoQualityOption("large", "480p", null),
-        VideoQualityOption("medium", "360p", null),
-        VideoQualityOption("small", "240p", null),
-        VideoQualityOption("tiny", saverLabel, saverBadge)
-    )
-
-    if (availableQualities.isEmpty()) return allPresets
-    val filtered = allPresets.filter { opt ->
-        opt.code == "auto" || availableQualities.any { it.equals(opt.code, ignoreCase = true) }
+    val isLiveHls = availableQualities.any { it.equals("hls", ignoreCase = true) }
+    return if (isLiveHls) {
+        val avail = availableQualities.map { it.lowercase() }.toSet()
+        LIVE_HLS_QUALITY_PRESETS.filter { it.code == "hls" || avail.contains(it.code) }
+    } else {
+        listOf(VideoQualityOption("medium", "360p", null))
     }
-    return if (filtered.size <= 1) allPresets else filtered
 }
 
 @Composable

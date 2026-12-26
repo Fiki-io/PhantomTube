@@ -112,16 +112,9 @@ fun SettingsScreen(
     val navBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     val qualityOptions = listOf(
-        "auto" to stringResource(R.string.settings_quality_auto),
-        "highres" to stringResource(R.string.settings_quality_highest),
-        "hd1080" to "1080p Full HD",
-        "hd720" to "720p HD",
-        "large" to "480p",
-        "medium" to "360p",
-        "tiny" to stringResource(R.string.settings_quality_saver)
+        "medium" to "360p"
     )
-    val currentQualityLabel = qualityOptions.firstOrNull { it.first == defaultQuality }?.second
-        ?: defaultQuality.uppercase()
+    val currentQualityLabel = "360p"
 
     val currentLanguageLabel = LocaleHelper.SUPPORTED_LANGUAGES
         .firstOrNull { it.code == appLanguage }?.displayName ?: "English"
@@ -398,8 +391,8 @@ fun SettingsScreen(
         SettingsSingleChoiceDialog(
             title = stringResource(R.string.settings_default_quality),
             options = qualityOptions,
-            selectedValue = defaultQuality,
-            onSelect = { preferences.setDefaultQuality(it) },
+            selectedValue = "medium",
+            onSelect = { preferences.setDefaultQuality("medium") },
             onDismiss = { showQualityDialog = false }
         )
     }

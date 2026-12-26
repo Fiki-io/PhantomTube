@@ -761,17 +761,24 @@ fun BoxScope.PlayerControlsOverlay(
                                     .background(MenuSurfaceDark, menuShape)
                                     .border(0.75.dp, MenuBorderSubtle, menuShape)
                             ) {
-                                val autoQualityLabel = stringResource(R.string.settings_quality_auto)
-                                val qualityOptions = remember(playerState.availableQualities, autoQualityLabel) {
-                                    if (playerState.availableQualities.isNotEmpty()) {
-                                        val list = mutableListOf(VideoQualityOption("auto", autoQualityLabel))
-                                        val availableSet = playerState.availableQualities.toSet()
-                                        ALL_STANDARD_QUALITIES.filter {
-                                            it.code != "auto" && availableSet.contains(it.code)
-                                        }.forEach { list.add(it) }
-                                        if (list.size == 1) ALL_STANDARD_QUALITIES else list
+                                val qualityOptions = remember(playerState.availableQualities) {
+                                    val isLiveHls = playerState.availableQualities.any { it.equals("hls", ignoreCase = true) }
+                                    if (isLiveHls) {
+                                        val livePresets = listOf(
+                                            VideoQualityOption("hls", "Auto (HLS)", "Live"),
+                                            VideoQualityOption("hd2160", "2160p", "4K"),
+                                            VideoQualityOption("hd1440", "1440p", "QHD"),
+                                            VideoQualityOption("hd1080", "1080p", "Full HD"),
+                                            VideoQualityOption("hd720", "720p", "HD"),
+                                            VideoQualityOption("large", "480p", null),
+                                            VideoQualityOption("medium", "360p", null),
+                                            VideoQualityOption("small", "240p", null),
+                                            VideoQualityOption("tiny", "144p", null)
+                                        )
+                                        val avail = playerState.availableQualities.map { it.lowercase() }.toSet()
+                                        livePresets.filter { it.code == "hls" || avail.contains(it.code) }
                                     } else {
-                                        ALL_STANDARD_QUALITIES
+                                        listOf(VideoQualityOption("medium", "360p", null))
                                     }
                                 }
 

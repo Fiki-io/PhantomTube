@@ -222,8 +222,11 @@ class PlayerSessionState(
         } else {
             isAudioOnly = false
             controller.setAudioOnly(false)
-            val restoreQ = previousQualityBeforeAudioOnly.ifBlank {
-                repository.preferences?.defaultQuality?.value ?: "auto"
+            val isLiveHls = playerState.availableQualities.any { it.equals("hls", ignoreCase = true) }
+            val restoreQ = if (isLiveHls) {
+                previousQualityBeforeAudioOnly.ifBlank { "hls" }
+            } else {
+                "medium"
             }
             playerState = playerState.copy(currentQuality = restoreQ)
             controller.setPlaybackQuality(restoreQ)
@@ -536,12 +539,10 @@ class PlayerSessionState(
                                 playerState = playerState.copy(currentQuality = "tiny")
                                 controller.setAudioOnly(true)
                             } else if (!isAppInBackground) {
-                                val defQuality = repository.preferences?.defaultQuality?.value ?: "auto"
-                                if (defQuality != "auto") {
-                                    qualityBeforeBackground = defQuality
-                                    playerState = playerState.copy(currentQuality = defQuality)
-                                    controller.setPlaybackQuality(defQuality)
-                                }
+                                val isLiveHls = playerState.availableQualities.any { it.equals("hls", ignoreCase = true) }
+                                val targetQ = if (isLiveHls) playerState.currentQuality.ifBlank { "hls" } else "medium"
+                                qualityBeforeBackground = targetQ
+                                playerState = playerState.copy(currentQuality = targetQ)
                             }
                         }
                         val activeVid = currentVideo
@@ -580,7 +581,8 @@ class PlayerSessionState(
                             playing = false,
                             currentPositionMs = (currentPositionSec * 1000).toLong(),
                             forceNotify = false,
-                            isBuffering = false
+                            isBuffering = false,
+                            keepForegroundForFocusResume = controller.isPausedByTransientFocus
                         )
                         val activeVid = currentVideo
                         val pos = currentPositionSec

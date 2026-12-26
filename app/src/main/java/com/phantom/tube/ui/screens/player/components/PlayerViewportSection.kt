@@ -371,6 +371,9 @@ fun BoxScope.PlayerVideoViewportBox(
             .zIndex(if (isFloatingState) 25f else if (isSheetRendered) 10f else 0f)
     ) {
         val isSurfaceCollapsed = isAudioOnly
+        LaunchedEffect(isZoomToFill, isFullscreen) {
+            controller.setZoomToFill(isZoomToFill && isFullscreen)
+        }
         Box(
             modifier = if (isSurfaceCollapsed) {
                 Modifier
@@ -381,11 +384,6 @@ fun BoxScope.PlayerVideoViewportBox(
                 Modifier
                     .matchParentSize()
                     .clipToBounds()
-                    .graphicsLayer {
-                        scaleX = animatedZoomScale
-                        scaleY = animatedZoomScale
-                        transformOrigin = TransformOrigin.Center
-                    }
             }
         ) {
             PhantomGhostSurface(

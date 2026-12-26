@@ -29,8 +29,7 @@ import java.util.Locale
 
 fun getShortQualityBadge(code: String): String {
     return when (code.lowercase()) {
-        "auto" -> "Auto"
-        "highres" -> "High"
+        "hls" -> "HLS"
         "hd2160" -> "4K"
         "hd1440" -> "1440p"
         "hd1080" -> "1080p"
@@ -39,7 +38,7 @@ fun getShortQualityBadge(code: String): String {
         "medium" -> "360p"
         "small" -> "240p"
         "tiny" -> "144p"
-        else -> if (code.endsWith("p")) code else code.take(5).uppercase()
+        else -> "360p"
     }
 }
 

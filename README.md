@@ -6,7 +6,7 @@
 - **Download Latest Phantom Tube APK:** [GitHub Releases](https://github.com/Fiki-io/PhantomTube/releases)
 - **Official Telegram Community:** [t.me/phantomtubeofficial](https://t.me/phantomtubeofficial)
 - **Android Package ID:** `com.phantom.tube`
-- **Binary Footprint:** ~1.5 MB APK | Active Heap Usage: < 80 MB RAM
+- **Binary Footprint:** 1.55 MB Release APK | Background RAM: 86.2 MB PSS (360p, 0 WebViews)
 - **License:** MIT
 
 ---
@@ -45,12 +45,15 @@ Phantom Tube does not depend on proprietary Google Play Services or MicroG frame
 ## Features
 
 ### 1. Video Playback & Player Controls
-- Zero-tracking YouTube player bridge using Android `WebView` with `PhantomRenderEngine` request interception (`shouldInterceptRequest`) and virtual HTTPS origin (`appassets.androidplatform.net`) to prevent error codes 150, 152, and 153.
-- Resolution selector with manual quality overrides (Auto, 1080p Full HD, 720p HD, 480p, 360p, 240p, 144p).
+- 100% Native Android `MediaPlayer` + `SurfaceView` playback with zero persistent `WebView` in the main process.
+- Ephemeral `:oracle` stream resolver (`StreamOracleService` / `OracleStreamResolver`) running in an isolated process that resolves direct progressive MP4 (`360p` VOD) or HLS (`index.m3u8` livestreams) and terminates itself immediately so Chromium memory is reclaimed completely.
+- Deterministic aspect-ratio framing (`VideoAspectContainer`) centered in `onMeasure`/`onLayout` across portrait, fullscreen landscape, PiP, floating mini-player, and Audio-Only transitions.
+- Native Zoom-to-Fill in fullscreen via `MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING`.
+- Native `360p` quality for VOD and `HLS` for livestreams (no reverse-engineered extractor cat-and-mouse).
 - Playback speed adjustment with granular speed presets (0.25x to 2.0x).
 - Background audio playback powered by an Android foreground media service (`PhantomMediaService`) with system audio focus and lockscreen controls.
 - Automatic Picture-in-Picture (PiP) transition when navigating home or switching applications.
-- Storyboard seekbar scrubber (`StoryboardHelper`) displaying frame-by-frame visual thumbnail previews during timeline scrubbing.
+- Smooth audio fade-in / fade-out transitions and sleep timer support.
 - Interactive endscreen card parsing (`PlayerEndscreenOverlay`) for direct navigation to related content and recommendations.
 - Interactive description sheet with view counts, publication dates, and full text descriptions.
 - Comment sheet with support for top comments, nested replies, author avatars, and timestamps.
@@ -122,10 +125,10 @@ com.phantom.tube/
 │   └── sponsorblock/  # SponsorBlock API client and segment data
 ├── player/
 │   ├── offline/       # OfflineAudioPlayerManager and PhantomOfflineAudioService
+│   ├── oracle/        # Ephemeral :oracle stream resolver (StreamOracleService, OracleStreamResolver)
 │   ├── service/       # PhantomMediaService foreground player service
-│   ├── PhantomPlayerBridge.kt  # WebView JavaScript interface bridge
-│   ├── PhantomPlayerView.kt    # WebView player container and request interceptor
-│   ├── PlayerWebAssets.kt      # Embedded player HTML, CSS, and clean-engine JS assets
+│   ├── PhantomPlayerBridge.kt  # Player state and callback bridge
+│   ├── PhantomPlayerView.kt    # Native MediaPlayer + SurfaceView & VideoAspectContainer
 │   └── StoryboardHelper.kt     # Storyboard thumbnail mosaic calculator
 └── ui/
     ├── components/    # Reusable M3 widgets (Scrubber, MiniPlayer, VideoCard, Shimmer)
@@ -140,9 +143,26 @@ com.phantom.tube/
 | UI Framework | Jetpack Compose (Material Design 3) |
 | Architecture | MVVM with Reactive StateFlow & Coroutines |
 | Local Persistence | Android SQLite (`SQLiteOpenHelper` / `PhantomDatabase`) |
-| Networking | Custom `HttpURLConnection` client (`PhantomHttpClient`) & Android `WebView` |
+| Networking | Custom `HttpURLConnection` client (`PhantomHttpClient`) |
 | Image Loading | Custom Async Memory/Disk Image Loader (`PhantomImageLoader` / `PhantomAsyncImage`) |
-| Audio & Media | Android Foreground Service, `MediaSession`, `MediaPlayer` & `VideoView` |
+| Audio & Media | Native Android `MediaPlayer`, `SurfaceView`, `MediaSession`, Foreground Service & ephemeral `:oracle` resolver |
+
+---
+
+## Performance Benchmarks (ADB Measured)
+
+Measured on real Android hardware (`dumpsys meminfo`, release build with R8 enabled, same track `n07v4DuF2D0`):
+
+| Engine / Mode | Test Resolution | Total PSS | Swap | RSS | Graphics | App CPU | Active WebViews |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Previous Engine (Foreground) | 144p | 365.0 – 376.4 MB | 20.1 MB | 658 – 665 MB | — | 80% – 178% | Active |
+| Previous Engine (Background) | 144p | **332.8 MB** | 20.0 MB | 621.9 MB | 35.5 MB | 46.3% – 56.0% | Active |
+| **Current Native Release (Foreground)** | **360p** | **104.9 MB** | 0.2 MB | 244.6 MB | 36.2 MB | **13.7%** | **0** |
+| **Current Native Release (Background)** | **360p** | **86.2 MB** | 0.1 MB | 226.7 MB | 11.5 MB (`EGL: 0 KB`) | **< 7%** (not in top 10) | **0** |
+
+- **Background RAM reduction:** **-246.6 MB (-74.1%)** — dropping from **332.8 MB** (at **144p**) down to **86.2 MB** (at **360p**).
+- **Foreground RAM reduction:** **-260.1 MB (-71.3%)** — dropping from **365.0 MB** (at **144p**) down to **104.9 MB** (at **360p**).
+- **Zero persistent WebView:** `:oracle` self-terminates immediately after resolving the stream URL, keeping `WebViews: 0` in the main process during both foreground and background playback.
 
 ---
 
@@ -151,7 +171,8 @@ com.phantom.tube/
 - **Package Name:** `com.phantom.tube`
 - **Minimum Android Version:** Android 8.0 (API Level 26)
 - **Target Android Version:** Android 14 (API Level 34)
-- **Application Binary Size:** ~1.6 MB
+- **Compile SDK:** Android 16 (API Level 36)
+- **Application Binary Size:** 1.55 MB (`app-release.apk`, R8 + resource shrinking)
 - **Dependencies:** Standalone; no Google Play Services, MicroG, or external accounts required.
 
 ---
@@ -160,7 +181,7 @@ com.phantom.tube/
 
 ### Prerequisites
 - JDK 17 (Eclipse Temurin recommended)
-- Android SDK (API 34)
+- Android SDK (API 36)
 
 ### Build via Command Line
 Clone the repository and build the release APK using Gradle:
